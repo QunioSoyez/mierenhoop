@@ -767,3 +767,51 @@ func test_least_used_picks_the_quietest() -> void:
 func test_least_used_when_nothing_can_be_filled() -> void:
 	var t := _plan(3, 1)
 	assert_eq(t.least_used_fillable([] as Array[Vector2i]), -1)
+
+
+## New links (from section `first_new` on) that start on or join into `id`.
+func _links_onto(t: Tunnels, id: int, first_new: int) -> int:
+	var n := 0
+	for l in t.links():
+		if l.b >= first_new and l.a == id and l.kind == &"branch":
+			n += 1
+		if l.a >= first_new and l.b == id and l.kind == &"join":
+			n += 1
+	return n
+
+
+func test_excluded_section_gets_no_new_branch_or_join() -> void:
+	# A section being refilled must not get new tunnels hanging off it.
+	var without := 0
+	for s in 6:
+		var seed_value := 300 + s
+		for use_exclude in [false, true]:
+			var t := _dug_farm(seed_value)
+			var exclude: Array[int] = _fillable(t)
+			var first_new := t.section_ids().size()
+			var rng := RandomNumberGenerator.new()
+			rng.seed = seed_value
+			for i in 30:
+				if use_exclude:
+					t.plan_tunnel(rng, exclude)
+				else:
+					t.plan_tunnel(rng)
+			var onto := 0
+			for id in exclude:
+				onto += _links_onto(t, id, first_new)
+			if use_exclude:
+				assert_eq(onto, 0, "seed %d: nothing new links to an excluded section" % seed_value)
+				assert_eq(_check_layout(t), [] as Array[String], "seed %d layout" % seed_value)
+			else:
+				without += onto
+	assert_gt(without, 0, "without the exclude list, new tunnels do link to these sections")
+
+
+func test_least_used_can_skip_sections() -> void:
+	var t := _dug_farm(65)
+	var ids := _fillable(t)
+	assert_gte(ids.size(), 2, "need two fillable tunnels")
+	var none: Array[Vector2i] = []
+	var skip: Array[int] = [ids[0]]
+	assert_eq(t.least_used_fillable(none, skip), ids[1], "a skipped tunnel isn't offered")
+	assert_eq(t.least_used_fillable(none, ids), -1, "nothing left when all are skipped")

@@ -165,11 +165,12 @@ func can_fill(section: int, occupied: Array[Vector2i]) -> bool:
 	return true
 
 
-## The fillable section that routes have used least (lowest id on a tie), or -1.
-func least_used_fillable(occupied: Array[Vector2i]) -> int:
+## The fillable section that routes have used least (lowest id on a tie), or
+## -1. Sections in `skip` are never offered.
+func least_used_fillable(occupied: Array[Vector2i], skip: Array[int] = []) -> int:
 	var best := -1
 	for id in _kinds.size():
-		if can_fill(id, occupied) and (best < 0 or _use[id] < _use[best]):
+		if not skip.has(id) and can_fill(id, occupied) and (best < 0 or _use[id] < _use[best]):
 			best = id
 	return best
 
@@ -233,18 +234,19 @@ func remaining(section: int) -> int:
 
 ## Plans one new tunnel: an entrance from the surface if there is no network
 ## yet, otherwise a branch from an existing tunnel. If no branch fits anywhere,
-## a new entrance from the surface, anywhere it keeps the gap. Returns its id,
-## or -1.
-func plan_tunnel(rng: RandomNumberGenerator) -> int:
+## a new entrance from the surface, anywhere it keeps the gap. No branch starts
+## on, and no join goes into, a section in `exclude` (one being refilled).
+## Returns its id, or -1.
+func plan_tunnel(rng: RandomNumberGenerator, exclude: Array[int] = []) -> int:
 	var tunnel_ids := _tunnel_ids()
 	if tunnel_ids.is_empty():
 		for attempt in 30:
 			var x := rng.randi_range(soil.width / 4, soil.width * 3 / 4 - tunnel_width)
-			var id := _wander(Vector2i(x, 0), -1, rng)
+			var id := _wander(Vector2i(x, 0), -1, rng, exclude)
 			if id >= 0:
 				return id
 		return -1
-	var branch := _plan_branch(tunnel_ids, rng)
+	var branch := _plan_branch(tunnel_ids, rng, exclude)
 	if branch >= 0:
 		return branch
 	# Every surface column, in random order, so no gap is missed.
@@ -253,7 +255,7 @@ func plan_tunnel(rng: RandomNumberGenerator) -> int:
 		xs.append(x)
 	while not xs.is_empty():
 		var x: int = xs.pop_at(rng.randi_range(0, xs.size() - 1))
-		var id := _wander(Vector2i(x, 0), -1, rng)
+		var id := _wander(Vector2i(x, 0), -1, rng, exclude)
 		if id >= 0:
 			return id
 	return -1
@@ -277,12 +279,16 @@ func entrance_xs() -> Array[int]:
 	return out
 
 
-## A branch from any clear point of the network, or -1.
-func _plan_branch(tunnel_ids: Array[int], rng: RandomNumberGenerator) -> int:
+## A branch from any clear point of the network (not on an excluded
+## section), or -1.
+func _plan_branch(tunnel_ids: Array[int], rng: RandomNumberGenerator,
+		exclude: Array[int]) -> int:
 	# Only points that are clear of every other section can start a branch.
 	var me := _kinds.size()
 	var starts := []  # [parent, point index]
 	for parent in tunnel_ids:
+		if exclude.has(parent):
+			continue
 		var pts: Array[Vector2i] = _points[parent]
 		for i in pts.size():
 			var link: Array[Dictionary] = [{a = parent, b = me, at = pts[i], kind = &"branch"}]
@@ -292,7 +298,7 @@ func _plan_branch(tunnel_ids: Array[int], rng: RandomNumberGenerator) -> int:
 		var pick: Array = starts.pop_at(rng.randi_range(0, starts.size() - 1))
 		var pts: Array[Vector2i] = _points[pick[0]]
 		var i: int = pick[1]
-		var id := _wander(pts[i], pick[0], rng)
+		var id := _wander(pts[i], pick[0], rng, exclude)
 		if id >= 0:
 			return id
 	return -1
@@ -472,8 +478,10 @@ func _set_cost(c: Vector2i) -> void:
 # --- growing ---------------------------------------------------------------
 
 ## A tunnel that wanders mostly down and sideways from start: an entrance
-## from the surface (parent -1) or a branch off `parent`.
-func _wander(start: Vector2i, parent: int, rng: RandomNumberGenerator) -> int:
+## from the surface (parent -1) or a branch off `parent`. It never joins into
+## a section in `exclude`.
+func _wander(start: Vector2i, parent: int, rng: RandomNumberGenerator,
+		exclude: Array[int] = []) -> int:
 	var me := _kinds.size()
 	var extra_links: Array[Dictionary] = []
 	if parent >= 0:
@@ -501,7 +509,7 @@ func _wander(start: Vector2i, parent: int, rng: RandomNumberGenerator) -> int:
 				moved = true
 				break
 			if k == 0 and may_join and hit >= 0 and hit != parent \
-					and _kinds[hit] == &"tunnel" and pts.size() >= 4:
+					and _kinds[hit] == &"tunnel" and not exclude.has(hit) and pts.size() >= 4:
 				var joined := _try_join(me, pts, hit, extra_links)
 				if not joined.is_empty():
 					pts.append_array(joined["path"])
