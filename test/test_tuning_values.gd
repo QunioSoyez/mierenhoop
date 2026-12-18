@@ -1,0 +1,44 @@
+extends GutTest
+## Tuning values (plan Task 1.3): built-in defaults, overridden by tuning.cfg.
+## Tests elsewhere use the defaults only, so editing tuning.cfg can't break them.
+
+const FIXTURE := "res://test/fixtures/tuning_test.cfg"
+
+
+func test_defaults_match_design() -> void:
+	var t := TuningValues.new()
+	assert_eq(t.soil_width, 232)
+	assert_eq(t.soil_height, 96)
+	assert_eq(t.max_mound, 15)
+	assert_eq(t.tunnel_width, 4)
+	assert_eq(t.chamber_width, 20)
+	assert_eq(t.chamber_height, 9)
+	assert_eq(t.start_workers, 5)
+	assert_eq(t.open_base, 600)
+	assert_eq(t.open_per_ant, 80)
+	assert_almost_eq(t.open_max_share, 0.25, 0.0001)
+	assert_almost_eq(t.worker_speed, 5.0, 0.0001)
+	assert_almost_eq(t.queen_speed, 2.5, 0.0001)
+	assert_almost_eq(t.wall_cost, 2.5, 0.0001)
+
+
+func test_reads_values_from_file() -> void:
+	var t := TuningValues.from_file(FIXTURE)
+	assert_eq(t.start_workers, 12)
+	assert_almost_eq(t.wall_cost, 3.5, 0.0001)
+	assert_eq(typeof(t.worker_speed), TYPE_FLOAT, "a whole number in the file still loads as a float")
+	assert_almost_eq(t.worker_speed, 7.0, 0.0001)
+	assert_eq(t.tunnel_width, 4, "keys not in the file keep their defaults")
+
+
+func test_missing_file_gives_defaults() -> void:
+	var t := TuningValues.from_file("res://test/fixtures/no_such_file.cfg")
+	assert_eq(t.start_workers, 5)
+	assert_almost_eq(t.worker_speed, 5.0, 0.0001)
+
+
+func test_real_tuning_cfg_loads() -> void:
+	var t := TuningValues.from_file("res://tuning.cfg")
+	assert_eq(t.tunnel_width, 4)
+	assert_eq(t.worker_width, 6)
+	assert_eq(t.art_width, 256)
