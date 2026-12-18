@@ -1,0 +1,421 @@
+class_name Tunnels
+extends RefCounted
+## Plans tunnels and chambers (design §5.1-§5.2). Planning only decides which
+## cells each section will open; digging them is the Farm's job. No drawing.
+##
+## Every section is a chain of points. A point is the top-left corner of a
+## tunnel_width x tunnel_width block of cells, and points are 2 cells apart.
+## Two blocks keep `gap` solid cells between them when their points are at
+## least gap + tunnel_width apart, so all spacing checks work on points.
+## Chambers are covered by blocks too, so the same checks apply to them.
+##
+## Sections link where they meet: a "branch" where one starts from another,
+## a "join" where a wandering tunnel breaks into another part-way. Close to a
+## link point the gap rule is relaxed so the two can actually connect.
+
+const STEP := 2
+const BUCKET := 10
+## A tunnel may turn 90 degrees within this many points, so skip them in the
+## check against its own path.
+const OWN_SKIP := 10
+## Wandering tunnels only go down and sideways, left to right.
+const WANDER_DIRS: Array[Vector2i] = [
+	Vector2i(-2, 0), Vector2i(-2, 2), Vector2i(0, 2), Vector2i(2, 2), Vector2i(2, 0)]
+## Connectors steering to a chamber may go any way.
+const ALL_DIRS: Array[Vector2i] = [
+	Vector2i(-2, 0), Vector2i(-2, 2), Vector2i(0, 2), Vector2i(2, 2),
+	Vector2i(2, 0), Vector2i(2, -2), Vector2i(0, -2), Vector2i(-2, -2)]
+
+var soil: Soil
+var tunnel_width: int
+var chamber_size: Vector2i
+var gap: int
+var join_chance: float
+
+var _sep: int  # smallest allowed distance between points of unrelated sections
+var _zone: int  # how close to a link point (in points) the gap rule is relaxed
+var _kinds: Array[StringName] = []
+var _points: Array = []  # per section: Array[Vector2i]
+var _cells: Array = []  # per section: Array[Vector2i], in dig order
+var _links: Array[Dictionary] = []  # {a, b, at, kind}
+var _buckets := {}  # Vector2i bucket -> Array of [section, point]
+var _NO_PTS: Array[Vector2i] = []
+var _NO_LINKS: Array[Dictionary] = []
+
+
+func _init(s: Soil, width: int = 4, chamber: Vector2i = Vector2i(20, 9),
+		min_gap: int = 6, join: float = 0.25) -> void:
+	soil = s
+	tunnel_width = width
+	chamber_size = chamber
+	gap = min_gap
+	join_chance = join
+	_sep = gap + tunnel_width
+	# Cells of a block reach tunnel_width - 1 past its point; keep every cell
+	# within gap + 2 widths of the link point.
+	_zone = gap + 2 * tunnel_width - (tunnel_width - 1)
+
+
+func section_ids() -> Array[int]:
+	var out: Array[int] = []
+	for i in _kinds.size():
+		out.append(i)
+	return out
+
+
+func kind_of(section: int) -> StringName:
+	return _kinds[section]
+
+
+func cells_of(section: int) -> Array[Vector2i]:
+	return _cells[section]
+
+
+func points_of(section: int) -> Array[Vector2i]:
+	return _points[section]
+
+
+func links() -> Array[Dictionary]:
+	return _links
+
+
+## Plans one new tunnel: an entrance from the surface if there is no network
+## yet, otherwise a branch from an existing tunnel. Returns its id, or -1.
+func plan_tunnel(rng: RandomNumberGenerator) -> int:
+	var tunnel_ids := _tunnel_ids()
+	if tunnel_ids.is_empty():
+		for attempt in 30:
+			var x := rng.randi_range(soil.width / 4, soil.width * 3 / 4 - tunnel_width)
+			var id := _wander(Vector2i(x, 0), -1, rng)
+			if id >= 0:
+				return id
+		return -1
+	# Only points that are clear of every other section can start a branch.
+	var me := _kinds.size()
+	var starts := []  # [parent, point index]
+	for parent in tunnel_ids:
+		var pts: Array[Vector2i] = _points[parent]
+		for i in pts.size():
+			var link: Array[Dictionary] = [{a = parent, b = me, at = pts[i], kind = &"branch"}]
+			if _check(pts[i], me, _NO_PTS, [], link) == -1:
+				starts.append([parent, i])
+	for attempt in starts.size():
+		var pick: Array = starts.pop_at(rng.randi_range(0, starts.size() - 1))
+		var pts: Array[Vector2i] = _points[pick[0]]
+		var i: int = pick[1]
+		var id := _wander(pts[i], pick[0], rng)
+		if id >= 0:
+			return id
+	return -1
+
+
+## Plans a chamber (&"queen", &"food" or &"brood") plus the tunnel leading to
+## it. The queen chamber sits about halfway down. Returns the chamber's id, or -1.
+func plan_chamber(kind: StringName, rng: RandomNumberGenerator) -> int:
+	var cw := chamber_size.x
+	var ch := chamber_size.y
+	for attempt in 40:
+		var x0 := rng.randi_range(2, soil.width - 2 - cw)
+		var y0: int
+		if kind == &"queen":
+			y0 = int(soil.height * rng.randf_range(0.46, 0.54)) - ch / 2
+		else:
+			y0 = rng.randi_range(_sep + 4, soil.height - 2 - ch)
+		var conn_id := _kinds.size()
+		var ch_id := conn_id + 1
+		var ch_pts := _chamber_points(Vector2i(x0, y0))
+		var fits := true
+		for q in ch_pts:
+			if _check(q, ch_id, _NO_PTS, [], _NO_LINKS) != -1:
+				fits = false
+				break
+		if not fits:
+			continue
+		# The connector arrives from straight above, through a waypoint.
+		var g := Vector2i(x0 + cw / 2 - tunnel_width / 2, y0 - 2)
+		var w := Vector2i(g.x, y0 - _sep - 2)
+		var extra_pts := []
+		for q in ch_pts:
+			extra_pts.append([ch_id, q])
+		var extra_links: Array[Dictionary] = [{a = conn_id, b = ch_id, at = g, kind = &"branch"}]
+		var start: Vector2i
+		var tunnel_ids := _tunnel_ids()
+		if tunnel_ids.is_empty():
+			start = Vector2i(clampi(w.x + rng.randi_range(-30, 30), 2, soil.width - 2 - tunnel_width), 0)
+		else:
+			var near := _nearest_tunnel_points(w, 5)
+			var pick: Array = near[rng.randi_range(0, near.size() - 1)]
+			start = pick[1]
+			extra_links.append({a = pick[0], b = conn_id, at = start, kind = &"branch"})
+		var path := _steer(start, conn_id, [w, g], extra_pts, extra_links, rng)
+		if path.is_empty():
+			continue
+		_commit(&"tunnel", path, _block_cells(path))
+		_commit(kind, ch_pts, _chamber_cells(Vector2i(x0, y0)))
+		_links.append_array(extra_links)
+		return ch_id
+	return -1
+
+
+# --- growing ---------------------------------------------------------------
+
+## A tunnel that wanders mostly down and sideways from start: an entrance
+## from the surface (parent -1) or a branch off `parent`.
+func _wander(start: Vector2i, parent: int, rng: RandomNumberGenerator) -> int:
+	var me := _kinds.size()
+	var extra_links: Array[Dictionary] = []
+	if parent >= 0:
+		extra_links.append({a = parent, b = me, at = start, kind = &"branch"})
+	if _check(start, me, _NO_PTS, [], extra_links) != -1:
+		return -1
+	var pts: Array[Vector2i] = [start]
+	var heading := 2
+	if parent >= 0:
+		heading = rng.randi_range(0, WANDER_DIRS.size() - 1)
+	var side := signi(WANDER_DIRS[heading].x)
+	var length := rng.randi_range(8, 25)
+	var may_join := parent >= 0 and rng.randf() < join_chance
+	for step in length:
+		var order := _wander_order(heading, side, rng)
+		var moved := false
+		for k in order.size():
+			var p: Vector2i = pts[-1] + WANDER_DIRS[order[k]]
+			var hit := _check(p, me, pts, [], extra_links)
+			if hit == -1:
+				pts.append(p)
+				heading = order[k]
+				if side == 0:
+					side = signi(WANDER_DIRS[heading].x)
+				moved = true
+				break
+			if k == 0 and may_join and hit >= 0 and hit != parent \
+					and _kinds[hit] == &"tunnel" and pts.size() >= 4:
+				var joined := _try_join(me, pts, hit, extra_links)
+				if not joined.is_empty():
+					pts.append_array(joined["path"])
+					extra_links.append(joined["link"])
+					return _finish(pts, extra_links)
+		if not moved:
+			break
+	if pts.size() < 5:
+		return -1
+	return _finish(pts, extra_links)
+
+
+func _finish(pts: Array[Vector2i], extra_links: Array[Dictionary]) -> int:
+	var id := _commit(&"tunnel", pts, _block_cells(pts))
+	_links.append_array(extra_links)
+	return id
+
+
+## Preferred direction first (mostly straight on, sometimes a turn), then the
+## rest nearest the current heading. `side` is -1 or 1 once the tunnel has
+## moved left or right (0 before): it never goes the other way after that, so
+## it can't curl back on itself.
+func _wander_order(heading: int, side: int, rng: RandomNumberGenerator) -> Array[int]:
+	var last := WANDER_DIRS.size() - 1
+	var r := rng.randf()
+	var first := heading
+	if r >= 0.6 and r < 0.8:
+		first = maxi(heading - 1, 0)
+	elif r >= 0.8:
+		first = mini(heading + 1, last)
+	var out: Array[int] = []
+	for i in [first, heading, heading - 1, heading + 1, heading - 2, heading + 2]:
+		if i >= 0 and i <= last and not out.has(i) and WANDER_DIRS[i].x * side >= 0:
+			out.append(i)
+	return out
+
+
+## Straight line from the tunnel's end into section `target`.
+## Returns {path, link}, or {} if the way in breaks the gap rules.
+func _try_join(me: int, pts: Array[Vector2i], target: int, extra_links: Array[Dictionary]) -> Dictionary:
+	var p: Vector2i = pts[-1]
+	var q: Vector2i = p
+	var best := 1 << 30
+	for t: Vector2i in _points[target]:
+		var d := _cheb(p, t)
+		if d < best:
+			best = d
+			q = t
+	var link := {a = me, b = target, at = q, kind = &"join"}
+	var links_with: Array[Dictionary] = extra_links.duplicate()
+	links_with.append(link)
+	var path: Array[Vector2i] = []
+	var guard := 0
+	while _cheb(p, q) > 2 and guard < 20:
+		guard += 1
+		p += Vector2i(clampi(q.x - p.x, -STEP, STEP), clampi(q.y - p.y, -STEP, STEP))
+		if _check(p, me, pts, [], links_with) != -1:
+			return {}
+		path.append(p)
+	if path.is_empty():
+		return {}
+	return {path = path, link = link}
+
+
+## Steers from start through each waypoint in turn. Returns the points, or []
+## if it gets stuck.
+func _steer(start: Vector2i, me: int, waypoints: Array, extra_pts: Array,
+		extra_links: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Vector2i]:
+	var none: Array[Vector2i] = []
+	if _check(start, me, _NO_PTS, extra_pts, extra_links) != -1:
+		return none
+	var pts: Array[Vector2i] = [start]
+	for wp: Vector2i in waypoints:
+		var guard := 0
+		while pts[-1] != wp:
+			guard += 1
+			if guard > 150:
+				return none
+			var cur: Vector2i = pts[-1]
+			var cands := []
+			for d in ALL_DIRS:
+				var c := cur + d
+				cands.append([_cheb(c, wp) + rng.randf() * 1.5, c])
+			var exact := cur + Vector2i(clampi(wp.x - cur.x, -STEP, STEP), clampi(wp.y - cur.y, -STEP, STEP))
+			cands.append([_cheb(exact, wp) - 0.5 + rng.randf() * 1.5, exact])
+			cands.sort_custom(func(a, b): return a[0] < b[0])
+			var moved := false
+			for c in cands:
+				if _check(c[1], me, pts, extra_pts, extra_links) == -1:
+					pts.append(c[1])
+					moved = true
+					break
+			if not moved:
+				return none
+	return pts
+
+
+# --- spacing rules ---------------------------------------------------------
+
+## -1 if point p is fine for section `me`; otherwise the section it crowds
+## (-2 for the glass or the section's own older points).
+func _check(p: Vector2i, me: int, own: Array[Vector2i], extra_pts: Array,
+		extra_links: Array[Dictionary]) -> int:
+	if p.x < 2 or p.x + tunnel_width - 1 > soil.width - 3 \
+			or p.y < 0 or p.y + tunnel_width - 1 > soil.height - 3:
+		return -2
+	# A section's own last few points are always close; only older ones count.
+	for i in own.size() - OWN_SKIP:
+		if _cheb(p, own[i]) < _sep:
+			return -2
+	var b := _bucket_of(p)
+	for by in range(b.y - 1, b.y + 2):
+		for bx in range(b.x - 1, b.x + 2):
+			var list = _buckets.get(Vector2i(bx, by))
+			if list == null:
+				continue
+			for e in list:
+				if _cheb(p, e[1]) < _sep and not _exempt(me, e[0], p, e[1], extra_links):
+					return e[0]
+	for e in extra_pts:
+		if _cheb(p, e[1]) < _sep and not _exempt(me, e[0], p, e[1], extra_links):
+			return e[0]
+	return -1
+
+
+## Near a link the gap rule is relaxed, but only for points that are moving
+## away from the other section: p must be about as far from q as from the
+## link point. So a branch peels off its parent instead of running alongside.
+func _exempt(a: int, b: int, p: Vector2i, q: Vector2i, extra_links: Array[Dictionary]) -> bool:
+	for list in [_links, extra_links]:
+		for l: Dictionary in list:
+			if ((l.a == a and l.b == b) or (l.a == b and l.b == a)) \
+					and _cheb(l.at, p) <= _zone and _cheb(l.at, q) <= _zone \
+					and _cheb(p, q) >= mini(_cheb(l.at, p), _cheb(l.at, q)):
+				return true
+	return false
+
+
+# --- helpers ---------------------------------------------------------------
+
+func _commit(kind: StringName, pts: Array[Vector2i], cells: Array[Vector2i]) -> int:
+	var id := _kinds.size()
+	_kinds.append(kind)
+	_points.append(pts)
+	_cells.append(cells)
+	for p in pts:
+		var key := _bucket_of(p)
+		if not _buckets.has(key):
+			_buckets[key] = []
+		_buckets[key].append([id, p])
+	return id
+
+
+func _tunnel_ids() -> Array[int]:
+	var out: Array[int] = []
+	for i in _kinds.size():
+		if _kinds[i] == &"tunnel":
+			out.append(i)
+	return out
+
+
+## Up to n [section, point] pairs from tunnels, nearest to `to` first.
+func _nearest_tunnel_points(to: Vector2i, n: int) -> Array:
+	var all := []
+	for id in _tunnel_ids():
+		for p: Vector2i in _points[id]:
+			all.append([_cheb(p, to), id, p])
+	all.sort_custom(func(a, b): return a[0] < b[0])
+	var out := []
+	for i in mini(n, all.size()):
+		out.append([all[i][1], all[i][2]])
+	return out
+
+
+## Cells of the blocks at each point, without repeats, in point order.
+func _block_cells(pts: Array[Vector2i]) -> Array[Vector2i]:
+	var seen := {}
+	var out: Array[Vector2i] = []
+	for p in pts:
+		for dy in tunnel_width:
+			for dx in tunnel_width:
+				var c := p + Vector2i(dx, dy)
+				if not seen.has(c):
+					seen[c] = true
+					out.append(c)
+	return out
+
+
+## Block points covering a chamber whose top-left cell is at origin.
+func _chamber_points(origin: Vector2i) -> Array[Vector2i]:
+	var xs := _cover(chamber_size.x)
+	var ys := _cover(chamber_size.y)
+	var out: Array[Vector2i] = []
+	for y in ys:
+		for x in xs:
+			out.append(origin + Vector2i(x, y))
+	return out
+
+
+func _cover(length: int) -> Array[int]:
+	var out: Array[int] = []
+	var v := 0
+	while v + tunnel_width < length:
+		out.append(v)
+		v += tunnel_width
+	out.append(length - tunnel_width)
+	return out
+
+
+## A rounded hollow: full rectangle with the corners cut off.
+func _chamber_cells(origin: Vector2i) -> Array[Vector2i]:
+	var w := chamber_size.x
+	var h := chamber_size.y
+	var out: Array[Vector2i] = []
+	for y in h:
+		var edge := mini(y, h - 1 - y)
+		var cut := 3 if edge == 0 else (1 if edge == 1 else 0)
+		for x in range(cut, w - cut):
+			out.append(origin + Vector2i(x, y))
+	return out
+
+
+@warning_ignore("integer_division")
+func _bucket_of(p: Vector2i) -> Vector2i:
+	return Vector2i(p.x / BUCKET, p.y / BUCKET)
+
+
+static func _cheb(a: Vector2i, b: Vector2i) -> int:
+	return maxi(absi(a.x - b.x), absi(a.y - b.y))
