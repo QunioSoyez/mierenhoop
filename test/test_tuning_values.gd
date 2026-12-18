@@ -23,6 +23,11 @@ func test_defaults_match_design() -> void:
 	assert_eq(t.max_connector_points, 25)
 	assert_almost_eq(t.dig_seconds, 2.0, 0.0001)
 	assert_almost_eq(t.pellet_seconds, 1.0, 0.0001)
+	assert_almost_eq(t.fill_seconds, 2.0, 0.0001)
+	assert_almost_eq(t.refill_minutes, 30.0, 0.0001)
+	assert_almost_eq(t.refill_jitter, 0.2, 0.0001)
+	assert_almost_eq(t.refill_at_share, 0.9, 0.0001)
+	assert_almost_eq(t.use_half_life_minutes, 120.0, 0.0001)
 
 
 func test_reads_values_from_file() -> void:
@@ -48,3 +53,8 @@ func test_real_tuning_cfg_loads() -> void:
 	assert_eq(t.max_connector_points, 25)
 	assert_eq(t.drop_max_cells, 12)
 	assert_almost_eq(t.digger_share, 1.0 / 3.0, 0.001)
+	assert_almost_eq(t.fill_seconds, 2.0, 0.0001)
+	assert_almost_eq(t.refill_minutes, 30.0, 0.0001)
+	assert_almost_eq(t.refill_jitter, 0.2, 0.0001)
+	assert_almost_eq(t.refill_at_share, 0.9, 0.0001)
+	assert_almost_eq(t.use_half_life_minutes, 120.0, 0.0001)

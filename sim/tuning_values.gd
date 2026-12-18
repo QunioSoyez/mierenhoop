@@ -14,6 +14,8 @@ const KEYS := {
 	colony = ["start_workers"],
 	digging = ["open_base", "open_per_ant", "open_max_share", "digger_share",
 		"dig_seconds", "pellet_seconds", "drop_min_cells", "drop_max_cells"],
+	refilling = ["fill_seconds", "refill_minutes", "refill_jitter", "refill_at_share",
+		"use_half_life_minutes"],
 }
 
 # [farm]
@@ -56,6 +58,16 @@ var pellet_seconds := 1.0  # to drop or pick up a pellet
 ## Pellets land this many cells beyond either side of the entrance.
 var drop_min_cells := 3
 var drop_max_cells := 12
+# [refilling] (design §5.1 "Never finished")
+var fill_seconds := 2.0  # to pack one bite of soil back in
+## A refill is due this long (farm minutes, +-jitter) after the last one ends,
+## or after open space first reaches refill_at_share of the target.
+var refill_minutes := 30.0
+var refill_jitter := 0.2
+## Refilling only starts while open space is at least this share of the target.
+var refill_at_share := 0.9
+## How fast tunnel use fades: it halves every this many farm minutes.
+var use_half_life_minutes := 120.0
 
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
