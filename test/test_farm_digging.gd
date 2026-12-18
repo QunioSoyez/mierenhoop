@@ -381,3 +381,13 @@ func test_add_worker() -> void:
 func test_refill_due_is_minus_one_at_the_start() -> void:
 	var f := _farm()
 	assert_eq(f.refill_due(), -1)
+
+
+func test_advance_step_limit_drops_the_rest() -> void:
+	var f := _farm()
+	assert_eq(f.advance(1.0, 10, 30), 30, "at most 30 steps")
+	assert_almost_eq(f.step_fraction(), 0.0, 1e-6, "the rest is dropped, not owed")
+	assert_eq(f.advance(0.05, 1, 30), 0, "half a step still waits under the limit")
+	assert_almost_eq(f.step_fraction(), 0.5, 1e-6)
+	assert_eq(f.advance(1.0, 1, 0), 0, "a limit of 0 runs nothing")
+	assert_eq(f.advance(1.0, 1, -1), 10, "-1 = no limit")

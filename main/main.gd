@@ -1,0 +1,178 @@
+extends Node
+## Starts Mierenhoop (design §7): one borderless farm window with see-through
+## corners, plus Godot's main window tucked away (1x1, click-through, no
+## taskbar button), as in Duizendpoot and the Phase 0 window test.
+## Drag the frame (not the glass) to move it; right-click for the menu.
+## Phase 1: a new random farm every run (the seed is printed), no saving, and
+## the menu only has Quit. Dev runs also open the debug panel beside the farm.
+## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
+## runs slower than asked instead of the window stuttering (the panel shows the
+## real speed). Size, tray and the on-top switch come in Phase 4;
+## the switch will go through the Windows extension, never Godot's setting.
+
+enum Menu { QUIT }
+const STEP_BUDGET_MS := 20.0
+
+var farm: Farm
+var view: FarmView
+var win: Window
+var px := 3
+var speed := 1
+var tuning: TuningValues
+var menu: PopupMenu
+var panel: DebugPanel  # dev runs only, else null
+var _step_ms := 0.05  # recent average time per step
+var _actual := 1.0  # recent average real speed
+var _dragging := false
+var _grab := Vector2i.ZERO  # mouse position inside the window when the drag started
+
+
+func _ready() -> void:
+	Engine.max_fps = 30
+	tuning = TuningValues.from_file("res://tuning.cfg")
+	px = clampi(tuning.scale, 2, 4)
+	_make_window()
+	if OS.is_debug_build():
+		_make_panel()
+	new_farm(randi())
+	_tuck_root_window.call_deferred()
+
+
+## Replaces the farm with a new one from `seed_value`.
+func new_farm(seed_value: int) -> void:
+	farm = Farm.new(seed_value, tuning)
+	view.show_farm(farm)
+	print("New farm, seed %d" % seed_value)
+	if panel != null:
+		panel.show_seed(seed_value)
+
+
+func _process(delta: float) -> void:
+	_run_sim(delta)
+	if _dragging:
+		if DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT:
+			win.position = DisplayServer.mouse_get_position() - _grab
+		else:
+			_dragging = false
+	if win.size != FarmView.ART * px and win.mode == Window.MODE_WINDOWED:
+		_apply_size()  # Windows may resize it on a monitor with another scale
+
+
+## Advances the farm within the per-frame budget and keeps the averages the
+## panel shows.
+func _run_sim(delta: float) -> void:
+	var limit := maxi(1, floori(STEP_BUDGET_MS / maxf(_step_ms, 0.001)))
+	var t0 := Time.get_ticks_usec()
+	var n := farm.advance(delta, speed, limit)
+	if n > 0:
+		var per := (Time.get_ticks_usec() - t0) / 1000.0 / n
+		_step_ms = lerpf(_step_ms, per, 0.1)
+	if delta > 0.0:
+		_actual = lerpf(_actual, n * Farm.STEP_SECONDS / delta, 0.05)
+	if panel != null:
+		panel.actual_speed = _actual
+		panel.step_ms = _step_ms
+
+
+func _make_panel() -> void:
+	panel = DebugPanel.new(view)
+	panel.speed_picked.connect(func(s: int) -> void:
+		speed = s
+		panel.show_speed(s))
+	panel.new_farm_asked.connect(new_farm)
+	panel.workers_asked.connect(func(n: int) -> void:
+		for i in n:
+			farm.add_worker())
+	add_child(panel)
+	panel.show_speed(speed)
+	panel.position = win.position + Vector2i(win.size.x + 12, 0)
+
+
+# --- window ----------------------------------------------------------------
+
+func _make_window() -> void:
+	win = Window.new()
+	win.title = "Mierenhoop"
+	win.borderless = true
+	win.transparent = true
+	win.transparent_bg = true
+	win.unresizable = true
+	win.always_on_top = true  # set once at start; never flipped through Godot
+	var area := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
+	win.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
+	win.size = FarmView.ART * px
+	win.position = area.position + (area.size - win.size) / 2
+	view = FarmView.new()
+	win.add_child(view)
+	win.window_input.connect(_on_input)
+	win.close_requested.connect(_quit)
+	add_child(win)
+	menu = PopupMenu.new()
+	menu.add_item("Quit", Menu.QUIT)
+	menu.id_pressed.connect(_on_menu)
+	win.add_child(menu)
+	_apply_size()
+
+
+func _apply_size() -> void:
+	view.scale = Vector2(px, px)
+	win.size = FarmView.ART * px
+	win.mouse_passthrough_polygon = _outline(px)
+
+
+## The frame's outline in window pixels. Outside it the window is see-through
+## and clicks go to whatever is behind.
+func _outline(s: int) -> PackedVector2Array:
+	var w := FarmView.ART.x
+	var h := FarmView.ART.y
+	var n := FarmView.NOTCH
+	var nh := FarmView.NOTCH_H
+	var pts := PackedVector2Array([
+		Vector2(n, 0), Vector2(w - n, 0), Vector2(w - n, nh), Vector2(w, nh),
+		Vector2(w, h - nh), Vector2(w - n, h - nh), Vector2(w - n, h), Vector2(n, h),
+		Vector2(n, h - nh), Vector2(0, h - nh), Vector2(0, nh), Vector2(n, nh)])
+	for i in pts.size():
+		pts[i] *= s
+	return pts
+
+
+func _on_input(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb == null or not mb.pressed:
+		return
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		var glass := FarmView.GLASS
+		if not Rect2(glass.position * px, glass.size * px).has_point(mb.position):
+			_dragging = true
+			_grab = DisplayServer.mouse_get_position() - win.position
+	elif mb.button_index == MOUSE_BUTTON_RIGHT:
+		menu.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
+
+
+func _on_menu(id: int) -> void:
+	if id == Menu.QUIT:
+		_quit()
+
+
+func _quit() -> void:
+	get_tree().quit()
+
+
+# --- main window (from Duizendpoot) ----------------------------------------
+
+func _tuck_root_window() -> void:
+	var root := get_window()
+	root.mouse_passthrough = true
+	root.size = Vector2i(1, 1)
+	root.position = DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen()).position
+	if OS.get_name() != "Windows":
+		return
+	# No taskbar button or Alt+Tab entry for the main window. Phase 4 moves this
+	# into the Windows extension. Not waited for: the helper calls into our
+	# window, which must keep answering.
+	var hwnd := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, root.get_window_id())
+	var ps1 := ProjectSettings.globalize_path("res://main/set_tool_window.ps1")
+	var p := OS.execute_with_pipe("powershell.exe", PackedStringArray(["-NoProfile",
+		"-ExecutionPolicy", "Bypass", "-File", ps1, "-Hwnd", str(hwnd)]), false)
+	if p.is_empty():
+		push_warning("Couldn't start set_tool_window.ps1; the main window may show in the taskbar.")

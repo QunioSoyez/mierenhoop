@@ -78,13 +78,17 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 
 
 ## Runs the steps owed for `real_seconds` of real time at `speed` (1, 2, 5,
-## 10...). Gaps over MAX_GAP_SECONDS count as MAX_GAP_SECONDS. Returns how
-## many steps ran.
-func advance(real_seconds: float, speed: int) -> int:
+## 10...). Gaps over MAX_GAP_SECONDS count as MAX_GAP_SECONDS. At most
+## `max_steps` run (-1 = no limit); whole steps over the limit are dropped, not
+## owed, so a slow PC runs the farm slower instead of falling behind. Returns
+## how many steps ran.
+func advance(real_seconds: float, speed: int, max_steps: int = -1) -> int:
 	_owed += minf(maxf(real_seconds, 0.0), MAX_GAP_SECONDS) * speed / STEP_SECONDS
 	# The small allowance stops 3 x (1/30 s) adding up to 0.99999 of a step.
 	var n := floori(_owed + 1e-6)
 	_owed -= n
+	if max_steps >= 0 and n > max_steps:
+		n = max_steps
 	for i in n:
 		step()
 	return n
