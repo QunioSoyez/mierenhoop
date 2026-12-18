@@ -6,6 +6,9 @@ extends RefCounted
 ## Mounds: one pile height per column, sitting on top of the soil. Pellets roll
 ## off any slope steeper than 1 per column, and no column goes over max_mound.
 
+## Emitted by dig() and fill() with only the cells that actually changed.
+signal changed(cells: Array[Vector2i])
+
 var width: int
 var height: int
 var max_mound: int
@@ -32,24 +35,28 @@ func is_open(c: Vector2i) -> bool:
 
 ## Opens the given cells. Returns how many were actually opened.
 func dig(cells: Array[Vector2i]) -> int:
-	var opened := 0
+	var done: Array[Vector2i] = []
 	for c in cells:
 		if _diggable(c) and _open[c.y * width + c.x] == 0:
 			_open[c.y * width + c.x] = 1
-			opened += 1
-	_open_count += opened
-	return opened
+			done.append(c)
+	_open_count += done.size()
+	if not done.is_empty():
+		changed.emit(done)
+	return done.size()
 
 
 ## Turns the given open cells back into soil. Returns how many were filled.
 func fill(cells: Array[Vector2i]) -> int:
-	var filled := 0
+	var done: Array[Vector2i] = []
 	for c in cells:
 		if _in_grid(c) and _open[c.y * width + c.x] == 1:
 			_open[c.y * width + c.x] = 0
-			filled += 1
-	_open_count -= filled
-	return filled
+			done.append(c)
+	_open_count -= done.size()
+	if not done.is_empty():
+		changed.emit(done)
+	return done.size()
 
 
 func open_count() -> int:

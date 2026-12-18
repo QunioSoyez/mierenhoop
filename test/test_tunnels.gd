@@ -325,3 +325,143 @@ func test_chamber_is_dug_from_its_entry_outward() -> void:
 	var top_middle := Vector2i((lo.x + hi.x) / 2, lo.y)
 	for c in t.next_cells(ch):
 		assert_lte(_cheb(c, top_middle), 4, "first bite %s is near the entry" % c)
+
+
+# --- routes (round 2) --------------------------------------------------------
+
+const SIDES: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+
+
+func _walkable(t: Tunnels, c: Vector2i) -> bool:
+	if c.y == -1:
+		return c.x >= 1 and c.x <= t.soil.width - 2
+	return t.soil.is_open(c)
+
+
+func _cell(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x), floori(p.y))
+
+
+## A path's problems: steps onto soil, jumps, or diagonal corner cuts.
+func _path_problems(t: Tunnels, path: PackedVector2Array) -> Array[String]:
+	var problems: Array[String] = []
+	for i in path.size():
+		var c := _cell(path[i])
+		if not _walkable(t, c):
+			problems.append("point %s is in soil" % path[i])
+		if i == 0:
+			continue
+		var d := c - _cell(path[i - 1])
+		if absi(d.x) > 1 or absi(d.y) > 1:
+			problems.append("jump from %s to %s" % [path[i - 1], path[i]])
+		elif d.x != 0 and d.y != 0:
+			var prev := _cell(path[i - 1])
+			if not _walkable(t, prev + Vector2i(d.x, 0)) or not _walkable(t, prev + Vector2i(0, d.y)):
+				problems.append("corner cut at %s" % path[i])
+	return problems
+
+
+func _centre(cells: Array[Vector2i]) -> Vector2:
+	var sum := Vector2.ZERO
+	for c in cells:
+		sum += Vector2(c)
+	return sum / cells.size() + Vector2(0.5, 0.5)
+
+
+func test_route_from_surface_to_every_dug_chamber() -> void:
+	for s in 5:
+		var t := _new_tunnels()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 40 + s
+		for kind in [&"queen", &"food", &"brood"]:
+			t.plan_chamber(kind, rng)
+		for i in 8:
+			t.plan_tunnel(rng)
+		_dig_all(t)
+		var start := Vector2(3.5, -0.5)
+		for id in t.section_ids():
+			if t.kind_of(id) == &"tunnel":
+				continue
+			# The chamber's own cell nearest its middle.
+			var mid := _centre(t.cells_of(id))
+			var goal: Vector2i = t.cells_of(id)[0]
+			for c in t.cells_of(id):
+				if Vector2(c).distance_to(mid) < Vector2(goal).distance_to(mid):
+					goal = c
+			var path := t.route(start, Vector2(goal) + Vector2(0.5, 0.5))
+			assert_gt(path.size(), 0, "seed %d: way to chamber %d" % [s, id])
+			assert_eq(_path_problems(t, path), [] as Array[String], "seed %d chamber %d" % [s, id])
+			if path.size() > 0:
+				assert_eq(_cell(path[0]), _cell(start), "path starts where the ant is")
+				assert_eq(_cell(path[-1]), goal, "path ends at the goal")
+
+
+func test_route_along_the_surface() -> void:
+	var t := _new_tunnels()
+	var path := t.route(Vector2(2.5, -0.5), Vector2(220.5, -0.5))
+	assert_gt(path.size(), 0)
+	for p in path:
+		assert_eq(_cell(p).y, -1, "stays on the surface row")
+
+
+func test_no_route_into_soil_or_off_the_glass() -> void:
+	var t := _new_tunnels()
+	assert_eq(t.route(Vector2(5.5, -0.5), Vector2(50.5, 40.5)).size(), 0, "goal is soil")
+	assert_eq(t.route(Vector2(50.5, 40.5), Vector2(5.5, -0.5)).size(), 0, "start is soil")
+	assert_eq(t.route(Vector2(5.5, -0.5), Vector2(0.5, -0.5)).size(), 0, "glass column")
+
+
+func test_route_follows_digging_and_filling() -> void:
+	var t := _new_tunnels()
+	var shaft: Array[Vector2i] = []
+	for y in 20:
+		for x in range(50, 54):
+			shaft.append(Vector2i(x, y))
+	var bottom := Vector2(51.5, 19.5)
+	var top := Vector2(30.5, -0.5)
+	assert_eq(t.route(top, bottom).size(), 0, "nothing dug yet")
+	t.soil.dig(shaft)
+	assert_gt(t.route(top, bottom).size(), 0, "open once dug")
+	var plug: Array[Vector2i] = [Vector2i(50, 8), Vector2i(51, 8), Vector2i(52, 8), Vector2i(53, 8)]
+	t.soil.fill(plug)
+	assert_eq(t.route(top, bottom).size(), 0, "a filled band cuts it off")
+
+
+func test_closed_pocket_has_no_route() -> void:
+	var t := _new_tunnels()
+	var pocket: Array[Vector2i] = []
+	for y in range(30, 34):
+		for x in range(100, 110):
+			pocket.append(Vector2i(x, y))
+	t.soil.dig(pocket)
+	assert_eq(t.route(Vector2(5.5, -0.5), Vector2(105.5, 31.5)).size(), 0)
+	assert_gt(t.route(Vector2(100.5, 30.5), Vector2(109.5, 33.5)).size(), 0, "but inside it, yes")
+
+
+func test_ants_keep_to_the_middle_of_a_tunnel() -> void:
+	var t := _new_tunnels()
+	var tube: Array[Vector2i] = []
+	for y in range(20, 24):
+		for x in range(10, 120):
+			tube.append(Vector2i(x, y))
+	t.soil.dig(tube)
+	# Start and end against the walls, so the middle has to be chosen.
+	var path := t.route(Vector2(10.5, 20.5), Vector2(119.5, 23.5))
+	assert_gt(path.size(), 0)
+	var middle := 0
+	for p in path:
+		var y := _cell(p).y
+		if y == 21 or y == 22:
+			middle += 1
+	assert_gt(float(middle) / path.size(), 0.9, "most of the walk is in the middle rows")
+
+
+func test_tunnels_made_on_dug_soil_know_the_open_cells() -> void:
+	var soil := Soil.new()
+	var shaft: Array[Vector2i] = []
+	for y in 10:
+		for x in range(60, 64):
+			shaft.append(Vector2i(x, y))
+	soil.dig(shaft)
+	var t := Tunnels.new(soil)
+	assert_gt(t.route(Vector2(40.5, -0.5), Vector2(61.5, 9.5)).size(), 0)

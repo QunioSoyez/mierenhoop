@@ -76,3 +76,16 @@ func test_take_lowers_the_nearest_mound() -> void:
 	for x in s.width:
 		total += s.mound_height(x)
 	assert_eq(total, 2)
+
+
+func test_dig_and_fill_signal_only_real_changes() -> void:
+	var soil := Soil.new()
+	var seen: Array = []
+	soil.changed.connect(func(cells: Array[Vector2i]) -> void: seen.append(cells.duplicate()))
+	var cells: Array[Vector2i] = [Vector2i(5, 5), Vector2i(6, 5), Vector2i(0, 5)]
+	soil.dig(cells)
+	soil.dig(cells)  # nothing new: no signal
+	soil.fill(cells)
+	assert_eq(seen.size(), 2, "one signal for the dig, one for the fill")
+	assert_eq(seen[0], [Vector2i(5, 5), Vector2i(6, 5)], "glass cell left out")
+	assert_eq(seen[1], [Vector2i(5, 5), Vector2i(6, 5)])

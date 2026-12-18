@@ -33,6 +33,8 @@ var gap: int
 var join_chance: float
 ## Cells in one bite: a digger removes this many as one pellet (design §5.1).
 var bite_cells := 4
+## Walking cost of an open cell that touches soil, so ants keep to the middle.
+var wall_cost := 2.5
 
 var _sep: int  # smallest allowed distance between points of unrelated sections
 var _zone: int  # how close to a link point (in points) the gap rule is relaxed
@@ -41,6 +43,7 @@ var _points: Array = []  # per section: Array[Vector2i]
 var _cells: Array = []  # per section: Array[Vector2i], in dig order
 var _links: Array[Dictionary] = []  # {a, b, at, kind}
 var _buckets := {}  # Vector2i bucket -> Array of [section, point]
+var _walk := AStarGrid2D.new()  # row -1 is the surface, the rest is the soil
 var _NO_PTS: Array[Vector2i] = []
 var _NO_LINKS: Array[Dictionary] = []
 
@@ -56,6 +59,8 @@ func _init(s: Soil, width: int = 4, chamber: Vector2i = Vector2i(20, 9),
 	# Cells of a block reach tunnel_width - 1 past its point; keep every cell
 	# within gap + 2 widths of the link point.
 	_zone = gap + 2 * tunnel_width - (tunnel_width - 1)
+	_build_walk()
+	soil.changed.connect(_on_soil_changed)
 
 
 func section_ids() -> Array[int]:
@@ -107,6 +112,19 @@ func next_cells(section: int) -> Array[Vector2i]:
 				grew = true
 				break
 	return bite
+
+
+## A walking route from one position to another, in cell units (cell (x, y)
+## covers x..x+1, y..y+1; the surface row is y = -1). Returns the centres of
+## the cells to walk through, start and goal cells included. Empty if either
+## end is in soil or there's no way through.
+func route(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var a := Vector2i(floori(from.x), floori(from.y))
+	var b := Vector2i(floori(to.x), floori(to.y))
+	if not _walk.is_in_boundsv(a) or not _walk.is_in_boundsv(b) \
+			or _walk.is_point_solid(a) or _walk.is_point_solid(b):
+		return PackedVector2Array()
+	return _walk.get_point_path(a, b)
 
 
 ## How many of the section's cells are still soil.
@@ -194,6 +212,58 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator) -> int:
 		_links.append_array(extra_links)
 		return ch_id
 	return -1
+
+
+# --- walking ---------------------------------------------------------------
+
+func _build_walk() -> void:
+	_walk.region = Rect2i(0, -1, soil.width, soil.height + 1)
+	_walk.cell_size = Vector2.ONE
+	_walk.offset = Vector2(0.5, 0.5)
+	_walk.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_walk.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_walk.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_walk.update()
+	for y in range(-1, soil.height):
+		for x in soil.width:
+			var c := Vector2i(x, y)
+			_walk.set_point_solid(c, not _walkable(c))
+	for y in range(-1, soil.height):
+		for x in soil.width:
+			_set_cost(Vector2i(x, y))
+
+
+func _on_soil_changed(cells: Array[Vector2i]) -> void:
+	var near := {}
+	for c in cells:
+		_walk.set_point_solid(c, not _walkable(c))
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				near[c + Vector2i(dx, dy)] = true
+	for c: Vector2i in near:
+		if _walk.is_in_boundsv(c):
+			_set_cost(c)
+
+
+## Surface row: inside width only. Soil rows: open cells.
+func _walkable(c: Vector2i) -> bool:
+	if c.y == -1:
+		return c.x >= 1 and c.x <= soil.width - 2
+	return soil.is_open(c)
+
+
+## Open cells with soil among their 8 neighbours cost more to walk through.
+func _set_cost(c: Vector2i) -> void:
+	if c.y < 0 or not soil.is_open(c):
+		_walk.set_point_weight_scale(c, 1.0)
+		return
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var n := c + Vector2i(dx, dy)
+			if n.y >= 0 and not soil.is_open(n):
+				_walk.set_point_weight_scale(c, wall_cost)
+				return
+	_walk.set_point_weight_scale(c, 1.0)
 
 
 # --- growing ---------------------------------------------------------------
