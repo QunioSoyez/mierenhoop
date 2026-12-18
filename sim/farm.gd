@@ -27,6 +27,8 @@ extends RefCounted
 const STEP_SECONDS := 0.1
 ## A longer gap than this (sleep, a stall) is not caught up (design §7).
 const MAX_GAP_SECONDS := 1.0
+## Piles are put at least this many columns apart (when there's room).
+const PILE_GAP := 12
 ## If no new tunnel fits, don't try planning again for this many steps.
 const PLAN_RETRY_STEPS := 600
 const MINUTE_STEPS := 600
@@ -47,8 +49,13 @@ var entrance_x := -1
 var refill_section := -1
 ## Surface column the refiller fetches pellets from.
 var refill_x := -1
-## Picks and runs every ant's job (dig, refill, and from Phase 2 the rest).
+## Picks and runs every ant's job.
 var jobs: Jobs
+## Food piles and stores, scraps, the waste corner (and later young, bodies).
+var colony := Colony.new()
+var queen: Ant = null
+## Chamber section ids by kind (&"queen", &"food", &"brood"), oldest first.
+var chambers := {&"queen": [] as Array[int], &"food": [] as Array[int], &"brood": [] as Array[int]}
 
 var _owed := 0.0  # part of a step carried over between advance() calls
 var _work: Array[int] = []  # sections still to dig, oldest first
@@ -58,6 +65,9 @@ var _plan_wait := 0  # step before which plan_tunnel isn't tried again
 var _refill_due := -1  # step a refill is due, or -1 until open space is near target
 ## A refill given up for lack of pellets: the next refill finishes it first.
 var _half_filled := -1
+## A refill is due but nothing can be filled: diggers may finish tunnels
+## they've started, even past the target, until a refill can be picked.
+var _unstick := false
 
 
 func _init(seed_value: int = 1, t: TuningValues = null) -> void:
@@ -68,12 +78,13 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 			Vector2i(tuning.chamber_width, tuning.chamber_height),
 			tuning.tunnel_gap, tuning.join_chance)
 	tunnels.wall_cost = tuning.wall_cost
-	jobs = Jobs.new(self)
-	jobs.add_kind(JobRefill.new())
-	jobs.add_kind(JobDig.new())
-	_add_ant(&"queen", Vector2(soil.width / 2.0, -0.5), tuning.queen_speed)
+	_add_jobs()
+	queen = _add_ant(&"queen", Vector2(soil.width / 2.0, -0.5), tuning.queen_speed)
+	queen.next_meal = queen_meal_steps()
 	for i in tuning.start_workers:
 		add_worker()
+	for i in tuning.start_piles:
+		feed()
 	queen_chamber = _plan_start_chamber(&"queen")
 	if queen_chamber < 0:
 		push_warning("Farm: no room for the queen chamber")
@@ -108,14 +119,22 @@ func step() -> void:
 	steps += 1
 	if steps % MINUTE_STEPS == 0:
 		tunnels.decay_use(pow(0.5, 1.0 / tuning.use_half_life_minutes))
+		_check_food_chambers()
 	_refill_clock()
 
 
-## Open space the colony aims for: open_base + open_per_ant per adult,
-## capped at open_max_share of the soil.
+## Open space the colony aims for: open_base + open_per_ant per adult, plus
+## the cells of any food or brood chamber beyond the first of each (room the
+## colony needs, so it doesn't push the farm over target), capped at
+## open_max_share of the soil.
 func open_target() -> int:
 	var cap := int(soil.width * soil.height * tuning.open_max_share)
-	return mini(tuning.open_base + tuning.open_per_ant * ants.size(), cap)
+	var extra := 0
+	for kind in [&"food", &"brood"]:
+		var ids: Array[int] = chambers[kind]
+		for i in range(1, ids.size()):
+			extra += tunnels.cells_of(ids[i]).size()
+	return mini(tuning.open_base + tuning.open_per_ant * ants.size() + extra, cap)
 
 
 ## How far (0 to 1) real time has gone into the next step. The view blends
@@ -124,15 +143,73 @@ func step_fraction() -> float:
 	return _owed
 
 
-## Adds a worker at a random spot on the surface (debug panel).
+## Adds a worker at a random spot on the surface (debug panel). Its first
+## meal is due at a random time within one meal interval, so ants don't all
+## eat together.
 func add_worker() -> Ant:
 	var x := rng.randi_range(1, soil.width - 2) + 0.5
-	return _add_ant(&"worker", Vector2(x, -0.5), tuning.worker_speed)
+	var a := _add_ant(&"worker", Vector2(x, -0.5), tuning.worker_speed)
+	a.next_meal = steps + rng.randi_range(0, meal_steps() - 1)
+	return a
+
+
+## Feed (design §5.5): a pile of pile_crumbs at a random spot on the surface,
+## away from the waste corner and other piles. Returns false (and does
+## nothing) when there are already max_piles.
+func feed() -> bool:
+	if colony.piles.size() >= tuning.max_piles:
+		return false
+	var x := 0
+	for attempt in 20:
+		x = rng.randi_range(2, waste_from() - 3)
+		var clear := true
+		for p in colony.piles:
+			if absi(p.x - x) < PILE_GAP:
+				clear = false
+		if clear:
+			break
+	colony.add_pile(x, tuning.pile_crumbs)
+	return true
+
+
+## True when the Feed button should light up.
+func needs_feed() -> bool:
+	return colony.food() < tuning.feed_below
+
+
+## First surface column of the waste corner (it runs to the right edge).
+func waste_from() -> int:
+	return soil.width - 1 - tuning.waste_columns
+
+
+func meal_steps() -> int:
+	return roundi(tuning.meal_hours * 3600.0 / STEP_SECONDS)
+
+
+func queen_meal_steps() -> int:
+	return roundi(tuning.queen_meal_minutes * 60.0 / STEP_SECONDS)
 
 
 ## Step the next refill is due, or -1 before open space first nears the target.
 func refill_due() -> int:
 	return _refill_due
+
+
+## How many workers may carry food at once.
+func max_food_carriers() -> int:
+	return maxi(1, floori(_worker_count() * tuning.food_share))
+
+
+func _max_waste_carriers() -> int:
+	return tuning.waste_carriers
+
+
+func _one() -> int:
+	return 1
+
+
+func _no_limit() -> int:
+	return 1 << 30
 
 
 ## How many workers may dig at once.
@@ -141,6 +218,24 @@ func max_diggers() -> int:
 
 
 # --- ants ------------------------------------------------------------------
+
+func _add_jobs() -> void:
+	jobs = Jobs.new(self)
+	jobs.pool_limits[&"self"] = _no_limit
+	jobs.pool_limits[&"queen"] = _one
+	jobs.pool_limits[&"food"] = max_food_carriers
+	jobs.pool_limits[&"waste"] = _max_waste_carriers
+	jobs.add_kind(JobEat.new())
+	jobs.add_kind(JobFeedQueen.new())
+	var carry := JobCarryFood.new()
+	carry.skip_chance = tuning.skip_chance
+	jobs.add_kind(carry)
+	var waste := JobCarryWaste.new()
+	waste.skip_chance = tuning.skip_chance
+	jobs.add_kind(waste)
+	jobs.add_kind(JobRefill.new())
+	jobs.add_kind(JobDig.new())
+
 
 func _add_ant(kind: StringName, p: Vector2, speed: float) -> Ant:
 	var a := Ant.new(kind, p, speed)
@@ -228,16 +323,23 @@ func standing_spots(bite: Array[Vector2i]) -> Array[Vector2]:
 
 
 ## True if `id` may get another bite now. Start chambers always may; other
-## sections only while open space is under the target.
+## sections only while open space is under the target, or (while a refill is
+## stuck) if they're already started.
 func may_dig(id: int) -> bool:
 	if tunnels.remaining(id) == 0:
 		return false
-	return _start.has(id) or soil.open_count() < open_target()
+	return _start.has(id) or soil.open_count() < open_target() \
+			or (_unstick and tunnels.is_started(id))
 
 
 ## The first section a free worker can start digging, planning more if
 ## needed. `busy` holds the sections that already have a digger. -1 if none.
 func next_dig_section(busy: Dictionary) -> int:
+	# A section can be opened by its neighbours' digging; then nobody marks it
+	# done, so do it here.
+	for id in _work.duplicate():
+		if tunnels.remaining(id) == 0 and not busy.has(id):
+			section_done(id)
 	for id in _work:
 		if not busy.has(id) and may_dig(id) and not tunnels.next_cells(id).is_empty():
 			return id
@@ -309,6 +411,9 @@ func _plan_start_chamber(kind: StringName, max_connector: int = 0) -> int:
 	for s in [conn, id]:
 		_start.append(s)
 		_work.append(s)
+	chambers[kind].append(id)
+	if kind == &"food":
+		colony.add_store(id)
 	return id
 
 
@@ -336,11 +441,26 @@ func _refill_clock() -> void:
 		return
 	var id := _pick_refill()
 	if id < 0:
-		_refill_due = steps + MINUTE_STEPS  # nothing fits; look again in a minute
+		# Planned tunnels nobody has started can block every dead end (the
+		# refill skips tunnels with an unfinished one hanging off). Drop them;
+		# they're planned again when there's room to dig.
+		_drop_untouched_plans()
+		_unstick = true
+		_refill_due = steps + MINUTE_STEPS  # look again in a minute
 		return
+	_unstick = false
 	refill_section = id
 	var first: Vector2i = tunnels.points_of(id)[0]
 	refill_x = nearest_entrance(first.x + tuning.tunnel_width / 2)
+
+
+## Retires planned tunnels (not start chambers or their connectors) that
+## nobody is digging and that have none of their own cells dug yet.
+func _drop_untouched_plans() -> void:
+	var busy: Dictionary = (jobs.kind_named(&"dig") as JobDig).digger_of
+	for id in _work.duplicate():
+		if not _start.has(id) and not busy.has(id) and tunnels.mark_filled(id):
+			_work.erase(id)
 
 
 func _refill_interval() -> int:
@@ -387,3 +507,112 @@ func _occupied() -> Array[Vector2i]:
 			var end := a.path[a.path.size() - 1]
 			out.append(Vector2i(floori(end.x), floori(end.y)))
 	return out
+
+
+# --- food ------------------------------------------------------------------
+
+## Where to get a crumb: the nearest dug food chamber with a free crumb, else
+## the nearest pile with one, else null.
+func food_source(from: Vector2) -> Variant:
+	var best: Variant = null
+	var best_d := INF
+	for id in colony.stores:
+		var st: Colony.Store = colony.stores[id]
+		if st.free_crumbs() > 0 and tunnels.remaining(id) == 0:
+			var d := from.distance_squared_to(_chamber_middle(id))
+			if d < best_d:
+				best = st
+				best_d = d
+	if best != null:
+		return best
+	for p in colony.piles:
+		if p.free_crumbs() > 0:
+			var d := from.distance_squared_to(Vector2(p.x + 0.5, -0.5))
+			if d < best_d:
+				best = p
+				best_d = d
+	return best
+
+
+## The dug food chamber with room nearest to `from`, or null.
+func store_with_room(from: Vector2) -> Colony.Store:
+	var best: Colony.Store = null
+	var best_d := INF
+	for id in colony.stores:
+		var st: Colony.Store = colony.stores[id]
+		if st.crumbs + st.incoming < tuning.chamber_crumbs and tunnels.remaining(id) == 0:
+			var d := from.distance_squared_to(_chamber_middle(id))
+			if d < best_d:
+				best = st
+				best_d = d
+	return best
+
+
+## Where to stand to take from or put into a pile or store: beside the pile,
+## or a random spot in the chamber.
+func food_spot(source: Variant) -> Vector2:
+	if source is Colony.Pile:
+		return Vector2(source.x + 0.5, -0.5)
+	var cells := tunnels.cells_of(source.id)
+	return Vector2(cells[rng.randi_range(0, cells.size() - 1)]) + Vector2(0.5, 0.5)
+
+
+## Takes a reserved crumb. A pile that runs out is gone, leaving scraps.
+func take_crumb(source: Variant) -> void:
+	source.crumbs -= 1
+	source.reserved -= 1
+	if source is Colony.Pile and source.crumbs == 0:
+		colony.piles.erase(source)
+		for i in tuning.pile_scraps:
+			var x := clampi(source.x + rng.randi_range(-2, 2), 1, waste_from() - 1)
+			colony.scraps.append(Colony.Item.new(&"scrap", x))
+
+
+## Ant `a` has eaten a crumb (already taken from wherever it was).
+func ate(a: Ant) -> void:
+	colony.eaten += 1
+	a.meals += 1
+	a.next_meal = steps + meal_steps()
+
+
+func _chamber_middle(id: int) -> Vector2:
+	var cells := tunnels.cells_of(id)
+	var sum := Vector2.ZERO
+	for c in cells:
+		sum += Vector2(c)
+	return sum / cells.size() + Vector2(0.5, 0.5)
+
+
+## Once a minute: plan another food chamber when every dug one is nearly full.
+func _check_food_chambers() -> void:
+	var ids: Array[int] = chambers[&"food"]
+	if ids.is_empty() or ids.size() >= tuning.max_food_chambers or _pending.has(&"food"):
+		return
+	for id in ids:
+		var st: Colony.Store = colony.stores[id]
+		if tunnels.remaining(id) > 0 \
+				or st.crumbs + st.incoming < tuning.next_food_chamber_at * tuning.chamber_crumbs:
+			return
+	_pending.append(&"food")
+
+
+# --- tests -----------------------------------------------------------------
+
+## Tests only: digs the start chambers (queen, food, brood) and their
+## connectors at once, heaping the soil beside the entrance as pellets, so
+## colony tests don't spend hours digging first.
+func dig_start_now() -> void:
+	for attempt in 30:
+		for id in _start.duplicate():
+			if tunnels.remaining(id) > 0:
+				loose_cells += soil.dig(tunnels.cells_of(id))
+				while loose_cells >= 4:
+					var side := 1 if rng.randf() < 0.5 else -1
+					soil.add_pellet(clampi(entrance_x + side * rng.randi_range(4, 14), 1, soil.width - 2))
+					loose_cells -= 4
+			if _work.has(id):
+				section_done(id)
+		if _pending.is_empty():
+			return
+		_plan_pending()
+	push_warning("Farm.dig_start_now: start chambers didn't all fit")

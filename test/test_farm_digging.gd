@@ -176,14 +176,13 @@ func test_start_chambers_get_dug() -> void:
 	var f := _farm(6, 5)
 	for i in 4 * HOUR:
 		f.step()
-	var dug := {}
-	for id in f.tunnels.section_ids():
-		var k := f.tunnels.kind_of(id)
-		if k != &"tunnel":
-			assert_false(dug.has(k), "only one %s chamber at the start" % k)
-			dug[k] = f.tunnels.remaining(id)
+	# One queen and one brood chamber; food chambers can be more (a second is
+	# planned once the first fills, Phase 2 round 2).
+	assert_eq(f.chambers[&"queen"].size(), 1, "one queen chamber")
+	assert_eq(f.chambers[&"brood"].size(), 1, "one brood chamber")
 	for k in [&"queen", &"food", &"brood"]:
-		assert_eq(dug.get(k, -1), 0, "%s chamber fully dug after 4 hours" % k)
+		var ids: Array[int] = f.chambers[k]
+		assert_eq(f.tunnels.remaining(ids[0]), 0, "first %s chamber fully dug after 4 hours" % k)
 
 
 func test_start_connectors_are_short() -> void:
@@ -218,7 +217,9 @@ func test_pellets_drop_beside_the_nearest_entrance() -> void:
 	# An entrance far from the first gets its own mound. (A mound can spread
 	# up to about 15 columns each way, so "far" is over 60 columns.)
 	var far := 0
-	for seed_value in [103, 113, 120]:
+	# Seeds that grow one by 3 hours (re-picked in Phase 2 round 2, when food
+	# changed how farms grow).
+	for seed_value in [118, 121, 123]:
 		var f := _farm(seed_value, 20)
 		for i in 3 * HOUR:
 			f.step()

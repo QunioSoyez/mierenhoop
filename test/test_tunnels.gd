@@ -815,3 +815,16 @@ func test_least_used_can_skip_sections() -> void:
 	var skip: Array[int] = [ids[0]]
 	assert_eq(t.least_used_fillable(none, skip), ids[1], "a skipped tunnel isn't offered")
 	assert_eq(t.least_used_fillable(none, ids), -1, "nothing left when all are skipped")
+
+
+func test_is_started_counts_own_cells_only() -> void:
+	var t := _new_tunnels()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var a := t.plan_tunnel(rng)
+	_dig_all(t)
+	var b := t.plan_tunnel(rng)
+	assert_true(t.is_started(a), "a dug tunnel is started")
+	assert_false(t.is_started(b), "a new branch isn't, though it starts on its dug parent")
+	t.soil.dig(t.next_cells(b))
+	assert_true(t.is_started(b), "one bite starts it")

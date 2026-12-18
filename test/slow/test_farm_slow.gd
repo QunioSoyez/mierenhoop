@@ -17,25 +17,27 @@ func _farm(seed_value: int = 1, workers: int = 5) -> Farm:
 func _unfinished_tunnels(f: Farm) -> int:
 	var n := 0
 	for id in f.tunnels.section_ids():
-		if f.tunnels.kind_of(id) == &"tunnel" and f.tunnels.remaining(id) > 0:
+		if f.tunnels.kind_of(id) == &"tunnel" and not f.tunnels.is_retired(id) \
+				and f.tunnels.remaining(id) > 0:
 			n += 1
 	return n
 
 
 func test_open_space_follows_target() -> void:
 	var f := _farm(8, 20)
-	var target := f.open_target()
-	var most := 0
+	var most := 0.0  # furthest open space went past the target, as a share
 	var most_waiting := 0
 	for i in 6 * HOUR:
 		f.step()
 		if i % MINUTE == 0:
-			most = maxi(most, f.soil.open_count())
+			# The target grows when another food or brood chamber is planned.
+			most = maxf(most, float(f.soil.open_count()) / f.open_target())
 			most_waiting = maxi(most_waiting, _unfinished_tunnels(f))
 	var open := f.soil.open_count()
+	var target := f.open_target()
 	assert_true(absf(open - target) <= target * 0.1,
 			"open %d is within 10%% of the target %d after 6 hours" % [open, target])
-	assert_true(most <= target * 1.1, "open space never went far past the target (most %d)" % most)
+	assert_true(most <= 1.1, "open space never went far past the target (most %.2f x)" % most)
 	# Planning keeps at most one unfinished tunnel per digger (plus the start connectors).
 	assert_true(most_waiting <= f.max_diggers() + 3,
 			"unfinished tunnels never pile up (most %d, diggers %d)" % [most_waiting, f.max_diggers()])

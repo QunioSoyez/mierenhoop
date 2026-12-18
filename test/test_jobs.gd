@@ -1,7 +1,8 @@
 extends GutTest
 ## Job picking (plan Phase 2 round 1, design §5.4): priorities, limits,
-## randomness, dropping impossible jobs, and proof that moving dig and refill
-## into the job system changed nothing.
+## randomness, dropping impossible jobs. (Round 1 also had a fingerprint test
+## proving the move changed nothing; it retired in round 2, when food changed
+## the farm on purpose.)
 
 
 ## A job that's always on offer (unless `possible` is false) and just waits.
@@ -149,32 +150,13 @@ func test_dropping_resets_the_ant() -> void:
 	assert_eq(f.jobs.count(&"test"), 0)
 
 
-## Recorded on the Phase 1 code (commit 5f6db5a, before jobs.gd) with seed 7
-## and 20 workers: each hour's open cells, pellets, loose cells, refills
-## started, a hash of every ant's cell, and each ant's job letter.
-func test_same_farm_as_before_the_job_system() -> void:
-	var expected := [
-		"hour 1 open 1167 pellets 288 loose 3 refills 0 cells 372822644 jobs ididiiiiiiiddiiiiiidi",
-		"hour 2 open 2287 pellets 571 loose 3 refills 1 cells 898528206 jobs iiiiiriiiiiiiiiiiiiii",
-		"hour 3 open 2295 pellets 573 loose 3 refills 2 cells 804859001 jobs iiiiiiiiiiiiiiiiiiiii",
-	]
-	var t := TuningValues.new()
-	t.start_workers = 20
-	var f := Farm.new(7, t)
-	var refills := 0
-	var was := -1
-	for h in expected.size():
-		for i in 36000:
-			f.step()
-			if f.refill_section != was:
-				if f.refill_section >= 0:
-					refills += 1
-				was = f.refill_section
-		var cells := 0
-		var jobs := ""
-		for a in f.ants:
-			cells = (cells * 31 + floori(a.pos.x) * 1000 + floori(a.pos.y) + 7) % 1000000007
-			jobs += String(a.job)[0]
-		var got := "hour %d open %d pellets %d loose %d refills %d cells %d jobs %s" % [
-				h + 1, f.soil.open_count(), f.soil.pellet_count(), f.loose_cells, refills, cells, jobs]
-		assert_eq(got, expected[h])
+
+## The farm owns its Jobs and each job refers back to the farm; those links
+## are weak, so a farm nobody uses any more is freed (New seed, New farm).
+func test_a_dropped_farm_is_freed() -> void:
+	var f := _farm(6)
+	for i in 600:
+		f.step()
+	var w: WeakRef = weakref(f)
+	f = null
+	assert_null(w.get_ref(), "the farm was freed")

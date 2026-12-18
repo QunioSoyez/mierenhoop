@@ -58,3 +58,15 @@ func test_real_tuning_cfg_loads() -> void:
 	assert_almost_eq(t.refill_jitter, 0.2, 0.0001)
 	assert_almost_eq(t.refill_at_share, 0.9, 0.0001)
 	assert_almost_eq(t.use_half_life_minutes, 120.0, 0.0001)
+
+
+func test_every_key_is_in_tuning_cfg_with_its_default() -> void:
+	var cfg := ConfigFile.new()
+	assert_eq(cfg.load("res://tuning.cfg"), OK)
+	var t := TuningValues.new()
+	for section: String in TuningValues.KEYS:
+		for key: String in TuningValues.KEYS[section]:
+			assert_true(cfg.has_section_key(section, key), "[%s] %s is in tuning.cfg" % [section, key])
+			if cfg.has_section_key(section, key) and key not in ["digger_share", "food_share"]:
+				var v = type_convert(cfg.get_value(section, key), typeof(t.get(key)))
+				assert_eq(v, t.get(key), "[%s] %s matches the built-in default" % [section, key])

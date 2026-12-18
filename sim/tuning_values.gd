@@ -11,11 +11,15 @@ const KEYS := {
 		"rest_min_seconds", "rest_max_seconds"],
 	tunnels = ["tunnel_width", "chamber_width", "chamber_height", "tunnel_gap",
 		"join_chance", "wall_cost", "max_connector_points"],
-	colony = ["start_workers"],
+	colony = ["start_workers", "start_piles"],
 	digging = ["open_base", "open_per_ant", "open_max_share", "digger_share",
 		"dig_seconds", "pellet_seconds", "drop_min_cells", "drop_max_cells"],
 	refilling = ["fill_seconds", "refill_minutes", "refill_jitter", "refill_at_share",
 		"use_half_life_minutes"],
+	food = ["pile_crumbs", "max_piles", "pile_scraps", "chamber_crumbs",
+		"max_food_chambers", "next_food_chamber_at", "meal_hours", "queen_meal_minutes",
+		"eat_seconds", "crumb_seconds", "feed_below", "waste_columns"],
+	jobs = ["food_share", "waste_carriers", "skip_chance"],
 }
 
 # [farm]
@@ -47,6 +51,7 @@ var wall_cost := 2.5
 var max_connector_points := 25
 # [colony]
 var start_workers := 5
+var start_piles := 1  # food piles on the surface of a new farm
 # [digging] open space aims for open_base + open_per_ant per adult, capped
 var open_base := 600
 var open_per_ant := 80
@@ -69,6 +74,27 @@ var refill_at_share := 0.9
 ## How fast tunnel use fades: it halves every this many farm minutes.
 var use_half_life_minutes := 120.0
 
+# [food] (design §5.5)
+var pile_crumbs := 40  # crumbs in one Feed pile
+var max_piles := 3  # piles on the surface at once; Feed does nothing past this
+var pile_scraps := 3  # scraps a finished pile leaves
+var chamber_crumbs := 40  # crumbs one food chamber holds
+var max_food_chambers := 3
+## The next food chamber is planned once every dug one is this full.
+var next_food_chamber_at := 0.75
+var meal_hours := 8.0  # workers and drones eat this often
+var queen_meal_minutes := 60.0  # the queen is fed this often
+var eat_seconds := 2.0
+var crumb_seconds := 1.0  # to pick up or put down a crumb, scrap or body
+## The Feed button lights up when piles + stores hold fewer crumbs than this.
+var feed_below := 40
+var waste_columns := 20  # the waste corner: this many surface columns at the right
+# [jobs] (design §5.4)
+var food_share := 1.0 / 3.0  # at most this share of the workers carry food
+var waste_carriers := 3  # at most this many carry scraps and bodies
+## Chance a free worker passes over a job (carrying food or waste) for a
+## lower one, so the colony doesn't all rush to one thing.
+var skip_chance := 0.1
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
 ## gives the defaults (with a warning), so the app always starts.

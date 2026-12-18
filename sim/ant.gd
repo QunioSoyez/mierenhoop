@@ -9,12 +9,23 @@ var pos: Vector2
 var prev_pos: Vector2
 var speed: float  # cells per second of farm time
 var age := 0.0  # seconds of farm time (used from Phase 2)
-var job: StringName = &"idle"  # &"idle" or &"dig"
+var job: StringName = &"idle"  # &"idle" or a JobKind's name (&"dig", &"eat"...)
 ## Where it is in its job, e.g. &"to_face", &"biting", &"to_drop", &"dropping".
 var stage: StringName = &""
 var section := -1  # section it's digging, or -1
 var bite: Array[Vector2i] = []  # cells it's about to bite out
 var carrying := 0  # soil cells carried
+## Something else carried: &"" (nothing), &"crumb" or &"scrap".
+var load: StringName = &""
+## What the job is about: a pile or store to take a crumb from, an item to
+## carry. Null when there's none.
+var task: Variant = null
+## Where a carried crumb is going (a Colony.Store), or null.
+var dest: Variant = null
+var tries := 0  # attempts at a step that can fail (catching up with the queen)
+## Step its next meal is due (design §5.5). Never starves; it just waits.
+var next_meal := 0
+var meals := 0  # meals eaten
 ## Route being walked: cell centres, and the index of the next one.
 var path := PackedVector2Array()
 var path_i := 0

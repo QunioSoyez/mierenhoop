@@ -223,6 +223,15 @@ func mark_filled(section: int) -> bool:
 	return true
 
 
+## True if any of the section's own cells (not shared with another active
+## section) has been dug.
+func is_started(section: int) -> bool:
+	for c in _own_cells(section):
+		if soil.is_open(c):
+			return true
+	return false
+
+
 ## How many of the section's cells are still soil.
 func remaining(section: int) -> int:
 	var n := 0

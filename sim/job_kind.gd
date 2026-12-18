@@ -16,8 +16,14 @@ var pool: StringName
 ## Chance a free worker passes this job over for a lower one, so the colony
 ## doesn't all rush to the top job. 0 = never (no random draw is made).
 var skip_chance := 0.0
-var farm: Farm  # set by Jobs.add_kind
-var jobs: Jobs  # set by Jobs.add_kind
+## Held weakly (set by Jobs.add_kind), so the farm can be freed.
+var farm: Farm:
+	get:
+		return _farm.get_ref() if _farm != null else null
+var jobs: Jobs:
+	get:
+		return farm.jobs
+var _farm: WeakRef
 
 
 ## Something for ant `a` to do in this job (each kind chooses what, nearest
@@ -44,3 +50,16 @@ func next(_a: Ant) -> void:
 ## Forget the ant (it's leaving the job). Ant fields are reset by Jobs.drop.
 func release(_a: Ant) -> void:
 	pass
+
+
+## Sets the stage and walks to `to`. Returns false (changing nothing) if
+## there's no way there. Already there = arrived at once.
+func go(a: Ant, to: Vector2, stage: StringName) -> bool:
+	var path := farm.tunnels.route(a.pos, to)
+	if path.is_empty():
+		return false
+	a.stage = stage
+	a.walk(path)
+	if path.size() <= 1:
+		arrived(a)
+	return true

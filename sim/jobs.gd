@@ -8,7 +8,11 @@ extends RefCounted
 ##
 ## Pools and their limits: "soil" (dig + refill) = Farm.max_diggers().
 
-var farm: Farm
+## The farm, held weakly: the farm owns its Jobs, so a strong reference back
+## would keep both alive forever (RefCounted can't break loops).
+var farm: Farm:
+	get:
+		return _farm.get_ref()
 ## Pool name -> Callable returning that pool's limit. A pool with no entry has
 ## no room.
 var pool_limits := {}
@@ -16,17 +20,19 @@ var pool_limits := {}
 var _kinds: Array[JobKind] = []  # in priority order
 var _by_name := {}  # name -> JobKind
 var _count := {}  # pool -> ants in it
+var _farm: WeakRef
 
 
+## Pool limits must be method references (farm.max_diggers), not lambdas that
+## use the farm: a lambda would keep the farm alive.
 func _init(f: Farm) -> void:
-	farm = f
-	pool_limits[&"soil"] = farm.max_diggers
+	_farm = weakref(f)
+	pool_limits[&"soil"] = f.max_diggers
 
 
 ## Adds a kind, after any kinds with the same or a lower priority number.
 func add_kind(k: JobKind) -> void:
-	k.farm = farm
-	k.jobs = self
+	k._farm = _farm
 	var i := 0
 	while i < _kinds.size() and _kinds[i].priority <= k.priority:
 		i += 1
