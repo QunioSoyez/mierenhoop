@@ -40,6 +40,8 @@ func _check_layout(t: Tunnels) -> Array[String]:
 	owner.resize(w * h)
 	owner.fill(-1)
 	for id in t.section_ids():
+		if t.is_retired(id):
+			continue
 		for c in t.cells_of(id):
 			if c.x < 2 or c.x > w - 3 or c.y < 0 or c.y > h - 3:
 				problems.append("section %d cell %s touches the glass" % [id, c])
@@ -48,6 +50,8 @@ func _check_layout(t: Tunnels) -> Array[String]:
 	if not problems.is_empty():
 		return problems
 	for id in t.section_ids():
+		if t.is_retired(id):
+			continue
 		for c in t.cells_of(id):
 			# Cells deep inside a section can't be the closest to another one.
 			if _is_inner(owner, w, h, c, id):
@@ -465,3 +469,216 @@ func test_tunnels_made_on_dug_soil_know_the_open_cells() -> void:
 	soil.dig(shaft)
 	var t := Tunnels.new(soil)
 	assert_gt(t.route(Vector2(40.5, -0.5), Vector2(61.5, 9.5)).size(), 0)
+
+
+# --- refilling (round 3) -----------------------------------------------------
+
+## A dug network: 3 chambers and `count` tunnels.
+func _dug_farm(seed_value: int, count: int = 12) -> Tunnels:
+	var t := _new_tunnels()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	for kind in [&"queen", &"food", &"brood"]:
+		t.plan_chamber(kind, rng)
+	for i in count:
+		t.plan_tunnel(rng)
+	_dig_all(t)
+	return t
+
+
+func _fillable(t: Tunnels) -> Array[int]:
+	var out: Array[int] = []
+	for id in t.section_ids():
+		if t.can_fill(id, [] as Array[Vector2i]):
+			out.append(id)
+	return out
+
+
+## Every open cell can be walked to from the surface.
+func _all_reachable(t: Tunnels) -> bool:
+	var w := t.soil.width
+	var seen := {}
+	var todo: Array[Vector2i] = []
+	for x in range(1, w - 1):
+		if t.soil.is_open(Vector2i(x, 0)):
+			todo.append(Vector2i(x, 0))
+			seen[Vector2i(x, 0)] = true
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		for d in SIDES:
+			var n: Vector2i = c + d
+			if t.soil.is_open(n) and not seen.has(n):
+				seen[n] = true
+				todo.append(n)
+	return seen.size() == t.soil.open_count()
+
+
+## Fills a section bite by bite. Returns the problems found.
+func _fill_all(t: Tunnels, id: int) -> Array[String]:
+	var problems: Array[String] = []
+	var guard := 0
+	while guard < 2000:
+		guard += 1
+		var bite := t.next_fill_cells(id)
+		if bite.is_empty():
+			break
+		if bite.size() > 4:
+			problems.append("fill bite of %d cells" % bite.size())
+		if not _connected(bite):
+			problems.append("fill bite %s not connected" % [bite])
+		for c in bite:
+			if not t.soil.is_open(c):
+				problems.append("fill bite has soil cell %s" % c)
+		t.soil.fill(bite)
+		if not _all_reachable(t):
+			problems.append("filling %s cut something off" % [bite])
+		if not problems.is_empty():
+			return problems
+	return problems
+
+
+## Fills a section bite by bite without checking anything (for speed).
+func _quick_fill(t: Tunnels, id: int) -> void:
+	var bite := t.next_fill_cells(id)
+	while not bite.is_empty():
+		t.soil.fill(bite)
+		bite = t.next_fill_cells(id)
+
+
+func test_entrance_connectors_and_chambers_are_never_filled() -> void:
+	for s in 5:
+		var t := _dug_farm(60 + s)
+		for id in t.section_ids():
+			var is_branch := false
+			for link in t.links():
+				if link.b == id and link.kind == &"branch" and t.kind_of(link.a) == &"tunnel":
+					is_branch = true
+			var feeds_chamber := false
+			for link in t.links():
+				if link.a == id and t.kind_of(link.b) != &"tunnel":
+					feeds_chamber = true
+			if t.kind_of(id) != &"tunnel" or not is_branch or feeds_chamber:
+				assert_false(t.can_fill(id, [] as Array[Vector2i]), "seed %d section %d" % [s, id])
+
+
+func test_some_side_tunnels_can_be_filled() -> void:
+	var found := 0
+	for s in 5:
+		found += _fillable(_dug_farm(60 + s)).size()
+	assert_gt(found, 4)
+
+
+func test_cannot_fill_until_fully_dug() -> void:
+	var t := _dug_farm(61)
+	var id: int = _fillable(t)[0]
+	var tip: Array[Vector2i] = [t.cells_of(id)[-1]]
+	t.soil.fill(tip)
+	assert_false(t.can_fill(id, [] as Array[Vector2i]), "a half-dug tunnel is still being dug")
+
+
+func test_cannot_fill_if_occupied() -> void:
+	var t := _dug_farm(62)
+	var id: int = _fillable(t)[0]
+	var ant: Array[Vector2i] = [t.cells_of(id)[-1]]
+	assert_false(t.can_fill(id, ant))
+	assert_ne(t.least_used_fillable(ant), id, "an occupied tunnel isn't offered")
+
+
+func test_cannot_fill_a_tunnel_with_an_open_branch() -> void:
+	for s in 10:
+		var t := _dug_farm(100 + s)
+		for link in t.links():
+			if link.kind == &"branch" and t.kind_of(link.b) == &"tunnel":
+				assert_false(t.can_fill(link.a, [] as Array[Vector2i]),
+						"seed %d: %d has branch %d" % [s, link.a, link.b])
+
+
+func test_cannot_fill_a_joined_tunnel() -> void:
+	var checked := 0
+	for s in 10:
+		var t := _dug_farm(100 + s)
+		for link in t.links():
+			if link.kind == &"join":
+				checked += 1
+				assert_false(t.can_fill(link.a, [] as Array[Vector2i]))
+				assert_false(t.can_fill(link.b, [] as Array[Vector2i]))
+	assert_gt(checked, 0, "found joins to check")
+
+
+func test_filling_from_the_tip_cuts_nothing_off() -> void:
+	for s in 5:
+		var t := _dug_farm(60 + s)
+		for id in _fillable(t):
+			if not t.can_fill(id, [] as Array[Vector2i]):
+				continue  # an earlier fill may have changed this one
+			var problems := _fill_all(t, id)
+			assert_eq(problems, [] as Array[String], "seed %d section %d" % [s, id])
+			assert_true(t.mark_filled(id), "seed %d section %d is filled" % [s, id])
+			assert_true(t.is_retired(id))
+			assert_false(t.can_fill(id, [] as Array[Vector2i]), "retired: nothing to fill")
+
+
+func test_shared_cells_stay_open() -> void:
+	var t := _dug_farm(63)
+	var id: int = _fillable(t)[0]
+	var parent := -1
+	for link in t.links():
+		if link.b == id and link.kind == &"branch":
+			parent = link.a
+	_fill_all(t, id)
+	for c in t.cells_of(parent):
+		assert_true(t.soil.is_open(c), "parent cell %s still open" % c)
+
+
+func test_mark_filled_refuses_while_cells_are_open() -> void:
+	var t := _dug_farm(64)
+	var id: int = _fillable(t)[0]
+	assert_false(t.mark_filled(id))
+	assert_false(t.is_retired(id))
+
+
+func test_filled_spot_can_be_dug_again() -> void:
+	var reused := false
+	for s in 5:
+		var t := _dug_farm(200 + s)
+		var old := {}
+		for id in _fillable(t):
+			if t.can_fill(id, [] as Array[Vector2i]):
+				_quick_fill(t, id)
+				t.mark_filled(id)
+				for c in t.cells_of(id):
+					if not t.soil.is_open(c):
+						old[c] = true
+		var first_new := t.section_ids().size()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		for i in 10:
+			t.plan_tunnel(rng)
+		assert_eq(_check_layout(t), [] as Array[String], "seed %d layout after refilling" % s)
+		for id in t.section_ids().slice(first_new):
+			for c in t.cells_of(id):
+				if old.has(c):
+					reused = true
+	assert_true(reused, "new tunnels use refilled soil")
+
+
+func test_least_used_picks_the_quietest() -> void:
+	var t := _dug_farm(65)
+	var ids := _fillable(t)
+	assert_gte(ids.size(), 2, "need two fillable tunnels")
+	var none: Array[Vector2i] = []
+	assert_eq(t.least_used_fillable(none), ids[0], "a tie goes to the lowest id")
+	# Walk into the first one a few times.
+	var inside := Vector2(t.cells_of(ids[0])[-1]) + Vector2(0.5, 0.5)
+	for i in 3:
+		assert_gt(t.route(Vector2(2.5, -0.5), inside).size(), 0)
+	assert_gt(t.use_of(ids[0]), 0.0)
+	assert_eq(t.least_used_fillable(none), ids[1], "busy tunnel is left alone")
+	t.decay_use(0.0)
+	assert_eq(t.use_of(ids[0]), 0.0, "fully faded")
+	assert_eq(t.least_used_fillable(none), ids[0])
+
+
+func test_least_used_when_nothing_can_be_filled() -> void:
+	var t := _plan(3, 1)
+	assert_eq(t.least_used_fillable([] as Array[Vector2i]), -1)

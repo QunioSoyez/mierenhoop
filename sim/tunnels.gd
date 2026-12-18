@@ -42,6 +42,9 @@ var _kinds: Array[StringName] = []
 var _points: Array = []  # per section: Array[Vector2i]
 var _cells: Array = []  # per section: Array[Vector2i], in dig order
 var _links: Array[Dictionary] = []  # {a, b, at, kind}
+var _retired: Array[bool] = []  # refilled sections, left out of planning
+var _use: Array[float] = []  # how often routes pass through each section
+var _owner := {}  # Vector2i cell -> Array of active sections that own it
 var _buckets := {}  # Vector2i bucket -> Array of [section, point]
 var _walk := AStarGrid2D.new()  # row -1 is the surface, the rest is the soil
 var _NO_PTS: Array[Vector2i] = []
@@ -124,7 +127,99 @@ func route(from: Vector2, to: Vector2) -> PackedVector2Array:
 	if not _walk.is_in_boundsv(a) or not _walk.is_in_boundsv(b) \
 			or _walk.is_point_solid(a) or _walk.is_point_solid(b):
 		return PackedVector2Array()
-	return _walk.get_point_path(a, b)
+	var path := _walk.get_point_path(a, b)
+	_count_use(path)
+	return path
+
+
+# --- refilling -------------------------------------------------------------
+
+func is_retired(section: int) -> bool:
+	return _retired[section]
+
+
+## How much routes have used this section lately (see decay_use).
+func use_of(section: int) -> float:
+	return _use[section]
+
+
+## Fades every section's use, e.g. 0.5 halves it. The Farm calls this on a timer.
+func decay_use(factor: float) -> void:
+	for i in _use.size():
+		_use[i] *= factor
+
+
+## True if `section` may be refilled now: a fully dug side tunnel with nothing
+## else open hanging off it (no branch, join or chamber), and none of the
+## `occupied` cells (ants, food, young) in it.
+func can_fill(section: int, occupied: Array[Vector2i]) -> bool:
+	if not _is_dead_end(section):
+		return false
+	var own := _own_cells(section)
+	for c in own:
+		if not soil.is_open(c):
+			return false
+	for c in occupied:
+		if own.has(c):
+			return false
+	return true
+
+
+## The fillable section that routes have used least (lowest id on a tie), or -1.
+func least_used_fillable(occupied: Array[Vector2i]) -> int:
+	var best := -1
+	for id in _kinds.size():
+		if can_fill(id, occupied) and (best < 0 or _use[id] < _use[best]):
+			best = id
+	return best
+
+
+## The next refill bite: up to bite_cells open cells of the section's own
+## (cells shared with other sections stay open), connected, from the tip back
+## toward its parent. Fills nothing. Empty when it's all soil again.
+func next_fill_cells(section: int) -> Array[Vector2i]:
+	var own := _own_cells(section)
+	var bite: Array[Vector2i] = []
+	var open: Array[Vector2i] = []
+	for i in range(own.size() - 1, -1, -1):
+		if soil.is_open(own[i]):
+			open.append(own[i])
+	if open.is_empty():
+		return bite
+	bite.append(open[0])
+	var grew := true
+	while grew and bite.size() < bite_cells:
+		grew = false
+		for c in open:
+			if not bite.has(c) and _next_to_any(c, bite):
+				bite.append(c)
+				grew = true
+				break
+	return bite
+
+
+## Retires a section once all its own cells are soil again, so new tunnels can
+## be planned through that space. Returns false (and changes nothing) if any
+## of its cells are still open.
+func mark_filled(section: int) -> bool:
+	if _retired[section] or _kinds[section] != &"tunnel":
+		return false
+	for c in _own_cells(section):
+		if soil.is_open(c):
+			return false
+	_retired[section] = true
+	for p: Vector2i in _points[section]:
+		var key := _bucket_of(p)
+		var list: Array = _buckets[key]
+		for i in range(list.size() - 1, -1, -1):
+			if list[i][0] == section:
+				list.remove_at(i)
+	for c: Vector2i in _cells[section]:
+		var owners: Array = _owner[c]
+		owners.erase(section)
+		if owners.is_empty():
+			_owner.erase(c)
+	return true
 
 
 ## How many of the section's cells are still soil.
@@ -215,6 +310,63 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator) -> int:
 
 
 # --- walking ---------------------------------------------------------------
+
+## Adds 1 to every active section the path really goes into. Cells at a
+## junction don't count, so cutting across a branch's mouth doesn't "use" it.
+func _count_use(path: PackedVector2Array) -> void:
+	var hit := {}
+	for p in path:
+		var c := Vector2i(floori(p.x), floori(p.y))
+		var owners = _owner.get(c)
+		if owners != null and owners.size() == 1 and not hit.has(owners[0]) \
+				and not _at_junction(owners[0], c):
+			hit[owners[0]] = true
+	for id in hit:
+		_use[id] += 1.0
+
+
+## True if c is within two tunnel widths of a link point of `section`.
+func _at_junction(section: int, c: Vector2i) -> bool:
+	var half := Vector2i(tunnel_width / 2, tunnel_width / 2)
+	for l: Dictionary in _links:
+		if (l.a == section or l.b == section) and _cheb(c, l.at + half) <= 2 * tunnel_width:
+			return true
+	return false
+
+
+## A side tunnel whose only open link is to its parent.
+func _is_dead_end(section: int) -> bool:
+	if _retired[section] or _kinds[section] != &"tunnel":
+		return false
+	var parent := -1
+	for l: Dictionary in _links:
+		if l.b == section and l.kind == &"branch" and _kinds[l.a] == &"tunnel" \
+				and not _retired[l.a]:
+			parent = l.a
+	if parent < 0:
+		return false
+	for l: Dictionary in _links:
+		var other: int = -1
+		if l.a == section:
+			other = l.b
+		elif l.b == section:
+			other = l.a
+		if other < 0 or other == parent or _retired[other]:
+			continue
+		for c: Vector2i in _cells[other]:
+			if soil.is_open(c):
+				return false
+	return true
+
+
+## The section's cells that no other active section also owns, in dig order.
+func _own_cells(section: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c: Vector2i in _cells[section]:
+		var owners = _owner.get(c)
+		if owners == null or (owners.size() == 1 and owners[0] == section):
+			out.append(c)
+	return out
 
 func _build_walk() -> void:
 	_walk.region = Rect2i(0, -1, soil.width, soil.height + 1)
@@ -444,6 +596,12 @@ func _commit(kind: StringName, pts: Array[Vector2i], cells: Array[Vector2i]) -> 
 	_kinds.append(kind)
 	_points.append(pts)
 	_cells.append(cells)
+	_retired.append(false)
+	_use.append(0.0)
+	for c in cells:
+		if not _owner.has(c):
+			_owner[c] = []
+		_owner[c].append(id)
 	for p in pts:
 		var key := _bucket_of(p)
 		if not _buckets.has(key):
@@ -455,7 +613,7 @@ func _commit(kind: StringName, pts: Array[Vector2i], cells: Array[Vector2i]) -> 
 func _tunnel_ids() -> Array[int]:
 	var out: Array[int] = []
 	for i in _kinds.size():
-		if _kinds[i] == &"tunnel":
+		if _kinds[i] == &"tunnel" and not _retired[i]:
 			out.append(i)
 	return out
 
