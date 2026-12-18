@@ -7,7 +7,11 @@ var kind: StringName  # &"worker" or &"queen" (drones come in Phase 2)
 var pos: Vector2
 var speed: float  # cells per second of farm time
 var age := 0.0  # seconds of farm time (used from Phase 2)
-var job: StringName = &"idle"
+var job: StringName = &"idle"  # &"idle" or &"dig"
+## Where it is in its job, e.g. &"to_face", &"biting", &"to_drop", &"dropping".
+var stage: StringName = &""
+var section := -1  # section it's digging, or -1
+var bite: Array[Vector2i] = []  # cells it's about to bite out
 var carrying := 0  # soil cells carried
 ## Route being walked: cell centres, and the index of the next one.
 var path := PackedVector2Array()

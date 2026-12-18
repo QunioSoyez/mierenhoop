@@ -2,9 +2,15 @@ extends GutTest
 ## The Farm: fixed steps, ants that dig (plan Task 1.3, design §5.1, §5.8).
 ## Round 1: the clock. step() is 0.1 s of farm time; advance() turns real time
 ## into steps, never catching up more than 1 s of real time at once.
+## Round 2: digging. The queen chamber first. Then a food and a brood chamber
+## (with short connectors; these three are dug even past the target) and
+## tunnels, until open space reaches open_target(). Soil is conserved:
+## pellets x 4 + loose + carried cells = open cells.
 
 const STEP := 0.1
 const FRAME := 1.0 / 30.0
+const MINUTE := 600  # steps
+const HOUR := 36000  # steps
 
 
 func _farm(seed_value: int = 1, workers: int = 5) -> Farm:
@@ -107,3 +113,186 @@ func test_speed_gives_same_result() -> void:
 	assert_eq(slow.steps, 6000)
 	assert_eq(fast.steps, 6000)
 	assert_eq(_snapshot(slow), _snapshot(fast))
+
+
+## The section that leads into `chamber` (the tunnel it branches from).
+func _connector_of(f: Farm, chamber: int) -> int:
+	for l in f.tunnels.links():
+		if l.b == chamber and l.kind == &"branch":
+			return l.a
+	return -1
+
+
+func _carried(f: Farm) -> int:
+	var n := 0
+	for a in f.ants:
+		n += a.carrying
+	return n
+
+
+func _unfinished_tunnels(f: Farm) -> int:
+	var n := 0
+	for id in f.tunnels.section_ids():
+		if f.tunnels.kind_of(id) == &"tunnel" and f.tunnels.remaining(id) > 0:
+			n += 1
+	return n
+
+
+func _queen(f: Farm) -> Ant:
+	for a in f.ants:
+		if a.kind == &"queen":
+			return a
+	return null
+
+
+func test_queen_chamber_comes_first() -> void:
+	var f := _farm(5, 5)
+	var ch := f.queen_chamber
+	assert_true(ch >= 0, "the queen chamber is planned at the start")
+	assert_eq(f.tunnels.kind_of(ch), &"queen")
+	var conn := _connector_of(f, ch)
+	assert_true(conn >= 0, "the queen chamber has a connector")
+	var allowed := {}
+	for c in f.tunnels.cells_of(ch):
+		allowed[c] = true
+	for c in f.tunnels.cells_of(conn):
+		allowed[c] = true
+	var stray: Array[Vector2i] = []
+	var watch := func(cells: Array[Vector2i]) -> void:
+		if f.tunnels.remaining(ch) > 0:
+			for c in cells:
+				if not allowed.has(c):
+					stray.append(c)
+	f.soil.changed.connect(watch)
+	var limit := 2 * HOUR
+	var i := 0
+	while f.tunnels.remaining(ch) > 0 and i < limit:
+		f.step()
+		i += 1
+	assert_eq(f.tunnels.remaining(ch), 0, "queen chamber dug within 2 hours (took %d min)" % (i / MINUTE))
+	assert_eq(stray.size(), 0, "nothing else is dug before the queen chamber is done: %s" % [stray.slice(0, 5)])
+	f.soil.changed.disconnect(watch)  # the watcher holds the farm; let it go
+	# The queen walks in and stays.
+	for j in 10 * MINUTE:
+		f.step()
+	var q := _queen(f)
+	var qc := Vector2i(floori(q.pos.x), floori(q.pos.y))
+	assert_true(f.tunnels.cells_of(ch).has(qc), "the queen is in her chamber (at %s)" % q.pos)
+
+
+func test_start_chambers_get_dug() -> void:
+	var f := _farm(6, 5)
+	for i in 4 * HOUR:
+		f.step()
+	var dug := {}
+	for id in f.tunnels.section_ids():
+		var k := f.tunnels.kind_of(id)
+		if k != &"tunnel":
+			assert_false(dug.has(k), "only one %s chamber at the start" % k)
+			dug[k] = f.tunnels.remaining(id)
+	for k in [&"queen", &"food", &"brood"]:
+		assert_eq(dug.get(k, -1), 0, "%s chamber fully dug after 4 hours" % k)
+
+
+func test_start_connectors_are_short() -> void:
+	for s in 3:
+		var f := _farm(40 + s, 5)
+		for i in 4 * HOUR:
+			f.step()
+		for id in f.tunnels.section_ids():
+			var k := f.tunnels.kind_of(id)
+			if k == &"food" or k == &"brood":
+				var conn := _connector_of(f, id)
+				assert_lte(f.tunnels.points_of(conn).size(), f.tuning.max_connector_points,
+						"seed %d %s connector length" % [40 + s, k])
+
+
+func test_tunnels_start_once_the_queen_chamber_is_dug() -> void:
+	var f := _farm(8, 20)
+	var connectors := {}
+	for i in 2 * HOUR:
+		f.step()
+	for id in f.tunnels.section_ids():
+		if f.tunnels.kind_of(id) != &"tunnel":
+			connectors[_connector_of(f, id)] = true
+	var dug := 0
+	for id in f.tunnels.section_ids():
+		if f.tunnels.kind_of(id) == &"tunnel" and not connectors.has(id):
+			dug += f.tunnels.cells_of(id).size() - f.tunnels.remaining(id)
+	assert_gt(dug, 0, "plain tunnels are being dug within 2 hours, alongside food and brood")
+
+
+func test_open_space_follows_target() -> void:
+	var f := _farm(8, 20)
+	var target := f.open_target()
+	var most := 0
+	var most_waiting := 0
+	for i in 6 * HOUR:
+		f.step()
+		if i % MINUTE == 0:
+			most = maxi(most, f.soil.open_count())
+			most_waiting = maxi(most_waiting, _unfinished_tunnels(f))
+	var open := f.soil.open_count()
+	assert_true(absf(open - target) <= target * 0.1,
+			"open %d is within 10%% of the target %d after 6 hours" % [open, target])
+	assert_true(most <= target * 1.1, "open space never went far past the target (most %d)" % most)
+	# Planning keeps at most one unfinished tunnel per digger (plus the start connectors).
+	assert_true(most_waiting <= f.max_diggers() + 3,
+			"unfinished tunnels never pile up (most %d, diggers %d)" % [most_waiting, f.max_diggers()])
+
+
+func test_every_farm_reaches_its_target() -> void:
+	# These seeds ran out of room before new entrances were allowed.
+	for seed_value in [9, 103, 113, 120]:
+		var f := _farm(seed_value, 20)
+		for i in 3 * HOUR:
+			f.step()
+		assert_gte(f.soil.open_count(), int(f.open_target() * 0.9),
+				"seed %d: open %d after 3 hours, target %d" % [seed_value, f.soil.open_count(), f.open_target()])
+
+
+func test_pellets_drop_beside_the_nearest_entrance() -> void:
+	# An entrance far from the first gets its own mound. (A mound can spread
+	# up to about 15 columns each way, so "far" is over 60 columns.)
+	var far := 0
+	for seed_value in [103, 113, 120]:
+		var f := _farm(seed_value, 20)
+		for i in 3 * HOUR:
+			f.step()
+		for x in f.tunnels.entrance_xs():
+			if absi(x - f.entrance_x) <= 60:
+				continue
+			far += 1
+			var near := 0
+			for dx in range(-20, 21):
+				near += f.soil.mound_height(x + dx)
+			assert_gt(near, 0, "seed %d: mound beside the entrance at x %d" % [seed_value, x])
+	assert_gt(far, 0, "found an entrance far from the first")
+
+
+func test_soil_balance() -> void:
+	var f := _farm(9, 20)
+	var diggers := maxi(1, 20 / 3)
+	for i in 3 * HOUR:
+		f.step()
+		if i % MINUTE != 0:
+			continue
+		var open := f.soil.open_count()
+		var carried := _carried(f)
+		assert_eq(f.soil.pellet_count() * 4 + f.loose_cells + carried, open,
+				"pellets x 4 + loose + carried = open cells at minute %d" % (i / MINUTE))
+		# The plan's form: pellets plus carried bites, within one bite per digger.
+		var bites := f.soil.pellet_count() + ceili(carried / 4.0)
+		assert_true(absf(bites - open / 4.0) <= diggers,
+				"pellets %d vs open/4 %.1f at minute %d" % [bites, open / 4.0, i / MINUTE])
+	assert_true(f.soil.pellet_count() > 0, "some pellets reached the surface")
+
+
+func test_ants_stay_walkable_while_digging() -> void:
+	var f := _farm(10, 20)
+	for i in HOUR:
+		f.step()
+		if i % 50 == 0:
+			for a in f.ants:
+				assert_true(_walkable(f, a.pos), "ant (%s) at %s is in soil at step %d" % [a.job, a.pos, i])
+	assert_true(f.soil.open_count() > 0, "something was dug in an hour")

@@ -163,6 +163,20 @@ func test_queen_chamber_depth() -> void:
 		assert_between(depth, 0.4, 0.6, "seed %d queen chamber depth" % s)
 
 
+func test_queen_entrance_is_in_the_middle_half() -> void:
+	# The queen chamber is planned first, so its connector makes the entrance.
+	for s in 50:
+		var t := _new_tunnels()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1500 + s
+		var id := t.plan_chamber(&"queen", rng)
+		assert_gte(id, 0)
+		var start: Vector2i = t.points_of(id - 1)[0]
+		assert_eq(start.y, 0, "seed %d connector starts at the surface" % s)
+		assert_between(start.x, t.soil.width / 4, t.soil.width * 3 / 4 - t.tunnel_width,
+				"seed %d entrance x" % s)
+
+
 func test_chamber_is_a_20_by_9_hollow() -> void:
 	var t := _new_tunnels()
 	var rng := RandomNumberGenerator.new()
@@ -191,6 +205,77 @@ func test_chambers_keep_the_layout_rules() -> void:
 			t.plan_tunnel(rng)
 		var problems := _check_layout(t)
 		assert_eq(problems.size(), 0, "seed %d: %s" % [s, problems])
+
+
+func test_chamber_connector_length_limit() -> void:
+	# Food and brood planned with only the queen's connector in place, as on a
+	# new farm. A limited connector is never longer than the limit.
+	var planned := 0
+	for s in 30:
+		var t := _new_tunnels()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1300 + s
+		for kind in [&"queen", &"food", &"brood"]:
+			var id := t.plan_chamber(kind, rng, 25)
+			if id < 0:
+				continue
+			planned += 1
+			var conn := id - 1
+			assert_lte(t.points_of(conn).size(), 25, "seed %d %s connector length" % [s, kind])
+		assert_eq(_check_layout(t), [] as Array[String], "seed %d layout" % s)
+	assert_gte(planned, 75, "most of the 90 chambers still fit (%d did)" % planned)
+
+
+func test_new_entrance_when_no_branch_fits() -> void:
+	# A full colony aims for 25% of the soil open; branches alone run out of
+	# room first, so new entrances from the surface fill the rest.
+	var full := int(232 * 96 * 0.25)
+	for s in 5:
+		var t := _new_tunnels()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1700 + s
+		t.plan_chamber(&"queen", rng)
+		t.plan_chamber(&"food", rng, 25)
+		t.plan_chamber(&"brood", rng, 25)
+		var cells := {}
+		for i in 100:
+			if t.plan_tunnel(rng) < 0:
+				break
+		for id in t.section_ids():
+			for c in t.cells_of(id):
+				cells[c] = true
+		assert_gte(cells.size(), full, "seed %d plans room for a full colony" % s)
+		assert_gte(t.entrance_xs().size(), 2, "seed %d has more than one entrance" % s)
+		assert_eq(_check_layout(t), [] as Array[String], "seed %d layout" % s)
+
+
+func test_branches_come_before_new_entrances() -> void:
+	for s in 10:
+		var t := _new_tunnels()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1800 + s
+		t.plan_chamber(&"queen", rng)
+		for i in 5:
+			t.plan_tunnel(rng)
+		assert_eq(t.entrance_xs().size(), 1, "seed %d: one entrance while branches fit" % s)
+
+
+func test_entrances_start_at_the_surface() -> void:
+	var t := _new_tunnels()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1701
+	t.plan_chamber(&"queen", rng)
+	for i in 100:
+		if t.plan_tunnel(rng) < 0:
+			break
+	for x in t.entrance_xs():
+		assert_true(t.route(Vector2(x + 0.5, -0.5), Vector2(x + 0.5, -0.5)).size() > 0, "on the surface row")
+		# The block under the entrance is part of a planned tunnel.
+		var planned := false
+		for id in t.section_ids():
+			if t.cells_of(id).has(Vector2i(x, 0)):
+				planned = true
+		assert_true(planned, "entrance at x %d opens into the soil" % x)
 
 
 func test_planning_digs_nothing() -> void:

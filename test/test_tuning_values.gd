@@ -20,6 +20,9 @@ func test_defaults_match_design() -> void:
 	assert_almost_eq(t.worker_speed, 5.0, 0.0001)
 	assert_almost_eq(t.queen_speed, 2.5, 0.0001)
 	assert_almost_eq(t.wall_cost, 2.5, 0.0001)
+	assert_eq(t.max_connector_points, 25)
+	assert_almost_eq(t.dig_seconds, 2.0, 0.0001)
+	assert_almost_eq(t.pellet_seconds, 1.0, 0.0001)
 
 
 func test_reads_values_from_file() -> void:
@@ -42,3 +45,6 @@ func test_real_tuning_cfg_loads() -> void:
 	assert_eq(t.tunnel_width, 4)
 	assert_eq(t.worker_width, 6)
 	assert_eq(t.art_width, 256)
+	assert_eq(t.max_connector_points, 25)
+	assert_eq(t.drop_max_cells, 12)
+	assert_almost_eq(t.digger_share, 1.0 / 3.0, 0.001)

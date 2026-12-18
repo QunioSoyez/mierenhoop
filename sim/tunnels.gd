@@ -232,7 +232,9 @@ func remaining(section: int) -> int:
 
 
 ## Plans one new tunnel: an entrance from the surface if there is no network
-## yet, otherwise a branch from an existing tunnel. Returns its id, or -1.
+## yet, otherwise a branch from an existing tunnel. If no branch fits anywhere,
+## a new entrance from the surface, anywhere it keeps the gap. Returns its id,
+## or -1.
 func plan_tunnel(rng: RandomNumberGenerator) -> int:
 	var tunnel_ids := _tunnel_ids()
 	if tunnel_ids.is_empty():
@@ -242,6 +244,41 @@ func plan_tunnel(rng: RandomNumberGenerator) -> int:
 			if id >= 0:
 				return id
 		return -1
+	var branch := _plan_branch(tunnel_ids, rng)
+	if branch >= 0:
+		return branch
+	# Every surface column, in random order, so no gap is missed.
+	var xs := []
+	for x in range(2, soil.width - 1 - tunnel_width, STEP):
+		xs.append(x)
+	while not xs.is_empty():
+		var x: int = xs.pop_at(rng.randi_range(0, xs.size() - 1))
+		var id := _wander(Vector2i(x, 0), -1, rng)
+		if id >= 0:
+			return id
+	return -1
+
+
+## Centre columns of the entrances: tunnels that start at the surface without
+## branching off another section.
+func entrance_xs() -> Array[int]:
+	var out: Array[int] = []
+	for id in _tunnel_ids():
+		var p: Vector2i = _points[id][0]
+		if p.y != 0:
+			continue
+		var has_parent := false
+		for l: Dictionary in _links:
+			if l.b == id and l.kind == &"branch":
+				has_parent = true
+				break
+		if not has_parent:
+			out.append(p.x + tunnel_width / 2)
+	return out
+
+
+## A branch from any clear point of the network, or -1.
+func _plan_branch(tunnel_ids: Array[int], rng: RandomNumberGenerator) -> int:
 	# Only points that are clear of every other section can start a branch.
 	var me := _kinds.size()
 	var starts := []  # [parent, point index]
@@ -262,8 +299,10 @@ func plan_tunnel(rng: RandomNumberGenerator) -> int:
 
 
 ## Plans a chamber (&"queen", &"food" or &"brood") plus the tunnel leading to
-## it. The queen chamber sits about halfway down. Returns the chamber's id, or -1.
-func plan_chamber(kind: StringName, rng: RandomNumberGenerator) -> int:
+## it. The queen chamber sits about halfway down. If max_connector > 0, spots
+## whose connector would be longer than that many points are skipped. Returns
+## the chamber's id, or -1.
+func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: int = 0) -> int:
 	var cw := chamber_size.x
 	var ch := chamber_size.y
 	for attempt in 40:
@@ -273,6 +312,16 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator) -> int:
 			y0 = int(soil.height * rng.randf_range(0.46, 0.54)) - ch / 2
 		else:
 			y0 = rng.randi_range(_sep + 4, soil.height - 2 - ch)
+		# With a length limit, try spots near the network so the connector fits.
+		var near_ids := _tunnel_ids()
+		if max_connector > 0 and not near_ids.is_empty():
+			var nid: int = near_ids[rng.randi_range(0, near_ids.size() - 1)]
+			var npts: Array[Vector2i] = _points[nid]
+			var np: Vector2i = npts[rng.randi_range(0, npts.size() - 1)]
+			var reach := maxi(STEP * (max_connector - 8), 4)
+			x0 = clampi(np.x + rng.randi_range(-reach, reach) - cw / 2, 2, soil.width - 2 - cw)
+			if kind != &"queen":
+				y0 = clampi(np.y + rng.randi_range(-reach, reach), _sep + 4, soil.height - 2 - ch)
 		var conn_id := _kinds.size()
 		var ch_id := conn_id + 1
 		var ch_pts := _chamber_points(Vector2i(x0, y0))
@@ -293,14 +342,16 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator) -> int:
 		var start: Vector2i
 		var tunnel_ids := _tunnel_ids()
 		if tunnel_ids.is_empty():
-			start = Vector2i(clampi(w.x + rng.randi_range(-30, 30), 2, soil.width - 2 - tunnel_width), 0)
+			# The first connector makes the entrance: keep it in the middle half.
+			start = Vector2i(clampi(w.x + rng.randi_range(-30, 30), soil.width / 4,
+					soil.width * 3 / 4 - tunnel_width), 0)
 		else:
 			var near := _nearest_tunnel_points(w, 5)
 			var pick: Array = near[rng.randi_range(0, near.size() - 1)]
 			start = pick[1]
 			extra_links.append({a = pick[0], b = conn_id, at = start, kind = &"branch"})
 		var path := _steer(start, conn_id, [w, g], extra_pts, extra_links, rng)
-		if path.is_empty():
+		if path.is_empty() or (max_connector > 0 and path.size() > max_connector):
 			continue
 		_commit(&"tunnel", path, _block_cells(path))
 		_commit(kind, ch_pts, _chamber_cells(Vector2i(x0, y0), g))

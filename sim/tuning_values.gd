@@ -10,9 +10,10 @@ const KEYS := {
 		"drone_width", "drone_height", "worker_speed", "queen_speed",
 		"rest_min_seconds", "rest_max_seconds"],
 	tunnels = ["tunnel_width", "chamber_width", "chamber_height", "tunnel_gap",
-		"join_chance", "wall_cost"],
+		"join_chance", "wall_cost", "max_connector_points"],
 	colony = ["start_workers"],
-	digging = ["open_base", "open_per_ant", "open_max_share"],
+	digging = ["open_base", "open_per_ant", "open_max_share", "digger_share",
+		"dig_seconds", "pellet_seconds", "drop_min_cells", "drop_max_cells"],
 }
 
 # [farm]
@@ -40,12 +41,21 @@ var chamber_height := 9
 var tunnel_gap := 6
 var join_chance := 0.25
 var wall_cost := 2.5
+## Longest tunnel to a food or brood chamber, in points (2 cells apart).
+var max_connector_points := 25
 # [colony]
 var start_workers := 5
 # [digging] open space aims for open_base + open_per_ant per adult, capped
 var open_base := 600
 var open_per_ant := 80
 var open_max_share := 0.25
+## At most this share of the workers dig or refill at once (never under 1).
+var digger_share := 1.0 / 3.0
+var dig_seconds := 2.0  # to bite out one pellet's worth
+var pellet_seconds := 1.0  # to drop or pick up a pellet
+## Pellets land this many cells beyond either side of the entrance.
+var drop_min_cells := 3
+var drop_max_cells := 12
 
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
