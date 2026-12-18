@@ -1,0 +1,110 @@
+class_name Jobs
+extends RefCounted
+## Picks and runs jobs (design §5.4). Each step, every ant is updated: it
+## waits, walks, or (when both are done) asks its job what's next. A free
+## worker takes the first job kind, in priority order, whose pool has room and
+## that has something to do; a kind with a skip_chance is sometimes passed
+## over. With nothing to do, it wanders. No drawing, no clock.
+##
+## Pools and their limits: "soil" (dig + refill) = Farm.max_diggers().
+
+var farm: Farm
+## Pool name -> Callable returning that pool's limit. A pool with no entry has
+## no room.
+var pool_limits := {}
+
+var _kinds: Array[JobKind] = []  # in priority order
+var _by_name := {}  # name -> JobKind
+var _count := {}  # pool -> ants in it
+
+
+func _init(f: Farm) -> void:
+	farm = f
+	pool_limits[&"soil"] = farm.max_diggers
+
+
+## Adds a kind, after any kinds with the same or a lower priority number.
+func add_kind(k: JobKind) -> void:
+	k.farm = farm
+	k.jobs = self
+	var i := 0
+	while i < _kinds.size() and _kinds[i].priority <= k.priority:
+		i += 1
+	_kinds.insert(i, k)
+	_by_name[k.name] = k
+
+
+func kinds() -> Array[JobKind]:
+	return _kinds
+
+
+func kind_named(n: StringName) -> JobKind:
+	return _by_name.get(n)
+
+
+func count(pool: StringName) -> int:
+	return _count.get(pool, 0)
+
+
+func limit(pool: StringName) -> int:
+	var f = pool_limits.get(pool)
+	return f.call() if f != null else 0
+
+
+## One step for one ant.
+func update(a: Ant) -> void:
+	if a.wait > 0.0:
+		a.wait -= Farm.STEP_SECONDS
+		return
+	if a.is_walking():
+		if a.move(a.speed * Farm.STEP_SECONDS):
+			arrived(a)
+		return
+	var k: JobKind = _by_name.get(a.job)
+	if k != null:
+		k.next(a)
+	elif a.kind == &"queen":
+		farm.queen_next(a)
+	elif not choose(a):
+		farm.wander(a, farm.random_spot())
+
+
+## The ant reached the end of a route.
+func arrived(a: Ant) -> void:
+	var k: JobKind = _by_name.get(a.job)
+	if k != null:
+		k.arrived(a)
+	else:
+		farm.rest(a)
+
+
+## Gives a free worker the first job that has room and something to do.
+## Returns false if there's none.
+func choose(a: Ant) -> bool:
+	for k in _kinds:
+		if count(k.pool) >= limit(k.pool):
+			continue
+		if k.skip_chance > 0.0 and farm.rng.randf() < k.skip_chance:
+			continue
+		var task: Variant = k.find(a)
+		if task == null:
+			continue
+		a.job = k.name
+		_count[k.pool] = count(k.pool) + 1
+		k.start(a, task)
+		return true
+	return false
+
+
+## Takes the ant off its job (done, or no longer possible): it goes back to
+## idle and rests before picking again.
+func drop(a: Ant) -> void:
+	var k: JobKind = _by_name.get(a.job)
+	if k != null:
+		k.release(a)
+		_count[k.pool] = count(k.pool) - 1
+	a.job = &"idle"
+	a.stage = &""
+	a.section = -1
+	a.bite = []
+	farm.rest(a)
