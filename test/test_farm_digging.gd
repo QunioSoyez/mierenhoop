@@ -331,3 +331,53 @@ func test_refill_is_dropped_without_pellets() -> void:
 	assert_false(f.tunnels.is_retired(id), "the half-filled tunnel isn't retired")
 	for a in f.ants:
 		assert_ne(a.job, &"refill", "no ant is still refilling")
+
+
+# --- Task 1.4: what the view needs ------------------------------------------
+
+func test_prev_pos_is_where_the_last_step_started() -> void:
+	var f := _farm(3, 5)
+	for i in 50:
+		f.step()
+	var before: Array[Vector2] = []
+	for a in f.ants:
+		before.append(a.pos)
+	f.step()
+	for i in f.ants.size():
+		assert_eq(f.ants[i].prev_pos, before[i], "ant %d" % i)
+
+
+func test_new_ant_has_prev_pos_at_its_start() -> void:
+	var f := _farm()
+	for a in f.ants:
+		assert_eq(a.prev_pos, a.pos)
+
+
+func test_step_fraction() -> void:
+	var f := _farm()
+	assert_almost_eq(f.step_fraction(), 0.0, 1e-6)
+	f.advance(0.05, 1)
+	assert_almost_eq(f.step_fraction(), 0.5, 1e-6, "half a step owed")
+	f.advance(0.05, 1)
+	assert_almost_eq(f.step_fraction(), 0.0, 1e-5, "the whole step ran")
+	f.advance(0.025, 2)
+	assert_almost_eq(f.step_fraction(), 0.5, 1e-6, "speed counts")
+
+
+func test_add_worker() -> void:
+	var f := _farm(1, 5)
+	var target := f.open_target()
+	var a := f.add_worker()
+	assert_eq(a.kind, &"worker")
+	assert_eq(f.ants.size(), 7, "queen + 6 workers")
+	assert_true(_walkable(f, a.pos), "starts on the surface at %s" % a.pos)
+	assert_eq(a.prev_pos, a.pos)
+	assert_eq(f.open_target(), target + f.tuning.open_per_ant)
+	for i in 6:
+		f.add_worker()
+	assert_eq(f.max_diggers(), 4, "12 workers / 3")
+
+
+func test_refill_due_is_minus_one_at_the_start() -> void:
+	var f := _farm()
+	assert_eq(f.refill_due(), -1)

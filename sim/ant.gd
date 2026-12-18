@@ -5,6 +5,8 @@ extends RefCounted
 
 var kind: StringName  # &"worker" or &"queen" (drones come in Phase 2)
 var pos: Vector2
+## Where it was when the last step began, so the view can blend between steps.
+var prev_pos: Vector2
 var speed: float  # cells per second of farm time
 var age := 0.0  # seconds of farm time (used from Phase 2)
 var job: StringName = &"idle"  # &"idle" or &"dig"
@@ -23,6 +25,7 @@ var wait := 0.0
 func _init(k: StringName, p: Vector2, s: float) -> void:
 	kind = k
 	pos = p
+	prev_pos = p
 	speed = s
 
 

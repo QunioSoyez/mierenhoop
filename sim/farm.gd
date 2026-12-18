@@ -68,8 +68,7 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 	tunnels.wall_cost = tuning.wall_cost
 	_add_ant(&"queen", Vector2(soil.width / 2.0, -0.5), tuning.queen_speed)
 	for i in tuning.start_workers:
-		var x := rng.randi_range(1, soil.width - 2) + 0.5
-		_add_ant(&"worker", Vector2(x, -0.5), tuning.worker_speed)
+		add_worker()
 	queen_chamber = _plan_start_chamber(&"queen")
 	if queen_chamber < 0:
 		push_warning("Farm: no room for the queen chamber")
@@ -94,6 +93,8 @@ func advance(real_seconds: float, speed: int) -> int:
 ## One step: 0.1 s of farm time.
 func step() -> void:
 	for a in ants:
+		a.prev_pos = a.pos
+	for a in ants:
 		_update(a)
 	steps += 1
 	if steps % MINUTE_STEPS == 0:
@@ -106,6 +107,23 @@ func step() -> void:
 func open_target() -> int:
 	var cap := int(soil.width * soil.height * tuning.open_max_share)
 	return mini(tuning.open_base + tuning.open_per_ant * ants.size(), cap)
+
+
+## How far (0 to 1) real time has gone into the next step. The view blends
+## each ant from prev_pos to pos by this much.
+func step_fraction() -> float:
+	return _owed
+
+
+## Adds a worker at a random spot on the surface (debug panel).
+func add_worker() -> Ant:
+	var x := rng.randi_range(1, soil.width - 2) + 0.5
+	return _add_ant(&"worker", Vector2(x, -0.5), tuning.worker_speed)
+
+
+## Step the next refill is due, or -1 before open space first nears the target.
+func refill_due() -> int:
+	return _refill_due
 
 
 ## How many workers may dig at once.
