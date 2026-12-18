@@ -192,3 +192,136 @@ func test_chambers_keep_the_layout_rules() -> void:
 func test_planning_digs_nothing() -> void:
 	var t := _plan(5, TUNNELS)
 	assert_eq(t.soil.open_count(), 0)
+
+
+# --- digging order (round 2) -------------------------------------------------
+
+## Digs every section in id order, one bite at a time, checking each bite.
+## Returns a list of problems (empty = every bite was good).
+func _dig_all(t: Tunnels) -> Array[String]:
+	var problems: Array[String] = []
+	for id in t.section_ids():
+		var own := {}
+		for c in t.cells_of(id):
+			own[c] = true
+		var guard := 0
+		while guard < 2000:
+			guard += 1
+			var bite := t.next_cells(id)
+			if bite.is_empty():
+				break
+			if bite.size() > 4:
+				problems.append("section %d bite of %d cells" % [id, bite.size()])
+			var reachable := false
+			for c in bite:
+				if not own.has(c):
+					problems.append("section %d bite has foreign cell %s" % [id, c])
+				if t.soil.is_open(c):
+					problems.append("section %d bite has open cell %s" % [id, c])
+				if c.y == 0:
+					reachable = true
+				for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					if t.soil.is_open(c + d):
+						reachable = true
+			if not reachable:
+				problems.append("section %d bite %s can't be reached" % [id, bite])
+			if not _connected(bite):
+				problems.append("section %d bite %s is not connected" % [id, bite])
+			t.soil.dig(bite)
+			if not problems.is_empty():
+				return problems
+		if t.remaining(id) != 0:
+			problems.append("section %d left %d cells undug" % [id, t.remaining(id)])
+			return problems
+	return problems
+
+
+func _connected(cells: Array[Vector2i]) -> bool:
+	var seen := {cells[0]: true}
+	var todo: Array[Vector2i] = [cells[0]]
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var n: Vector2i = c + d
+			if cells.has(n) and not seen.has(n):
+				seen[n] = true
+				todo.append(n)
+	return seen.size() == cells.size()
+
+
+func test_first_bite_is_at_the_surface() -> void:
+	var t := _plan(3, 1)
+	var bite := t.next_cells(0)
+	assert_eq(bite.size(), 4)
+	var top := false
+	for c in bite:
+		if c.y == 0:
+			top = true
+	assert_true(top, "the entrance is dug from the surface down")
+
+
+func test_next_cells_digs_nothing() -> void:
+	var t := _plan(3, 4)
+	for id in t.section_ids():
+		t.next_cells(id)
+	assert_eq(t.soil.open_count(), 0)
+
+
+func test_whole_network_digs_bite_by_bite() -> void:
+	for s in 10:
+		var t := _new_tunnels()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 700 + s
+		t.plan_chamber(&"queen", rng)
+		t.plan_chamber(&"food", rng)
+		t.plan_chamber(&"brood", rng)
+		for i in 12:
+			t.plan_tunnel(rng)
+		var problems := _dig_all(t)
+		assert_eq(problems.size(), 0, "seed %d: %s" % [s, problems])
+
+
+func test_branch_waits_for_its_parent() -> void:
+	# Find a branch that doesn't reach the surface on its own.
+	for s in 50:
+		var t := _plan(900 + s, 4)
+		for link in t.links():
+			if link.kind != &"branch":
+				continue
+			var child: int = link.b
+			var at_top := false
+			for c in t.cells_of(child):
+				if c.y == 0:
+					at_top = true
+			if at_top:
+				continue
+			assert_eq(t.next_cells(child).size(), 0, "branch can't start before its parent is dug")
+			assert_eq(t.remaining(child), t.cells_of(child).size())
+			t.soil.dig(t.cells_of(link.a))
+			assert_gt(t.next_cells(child).size(), 0, "branch starts once its parent is open")
+			return
+	fail_test("no inner branch found in 50 seeds")
+
+
+func test_dug_section_has_nothing_left() -> void:
+	var t := _plan(4, 1)
+	t.soil.dig(t.cells_of(0))
+	assert_eq(t.next_cells(0).size(), 0)
+	assert_eq(t.remaining(0), 0)
+
+
+func test_chamber_is_dug_from_its_entry_outward() -> void:
+	var t := _new_tunnels()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var ch := t.plan_chamber(&"queen", rng)
+	assert_gte(ch, 0)
+	t.soil.dig(t.cells_of(ch - 1))  # the connector
+	var lo := Vector2i(9999, 9999)
+	var hi := Vector2i(-1, -1)
+	for c in t.cells_of(ch):
+		lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
+		hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
+	var top_middle := Vector2i((lo.x + hi.x) / 2, lo.y)
+	for c in t.next_cells(ch):
+		assert_lte(_cheb(c, top_middle), 4, "first bite %s is near the entry" % c)

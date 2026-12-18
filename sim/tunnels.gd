@@ -31,6 +31,8 @@ var tunnel_width: int
 var chamber_size: Vector2i
 var gap: int
 var join_chance: float
+## Cells in one bite: a digger removes this many as one pellet (design §5.1).
+var bite_cells := 4
 
 var _sep: int  # smallest allowed distance between points of unrelated sections
 var _zone: int  # how close to a link point (in points) the gap rule is relaxed
@@ -77,6 +79,43 @@ func points_of(section: int) -> Array[Vector2i]:
 
 func links() -> Array[Dictionary]:
 	return _links
+
+
+## The next bite for `section`: up to bite_cells solid cells of it, connected
+## to each other, at least one touching open space or the surface, taken in
+## dig order. Digs nothing. Empty if the section is fully dug or can't be
+## reached yet (use remaining() to tell which).
+func next_cells(section: int) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = _cells[section]
+	var bite: Array[Vector2i] = []
+	var solid: Array[Vector2i] = []
+	for c in cells:
+		if soil.is_open(c):
+			continue
+		solid.append(c)
+		if bite.is_empty() and _touches_open(c):
+			bite.append(c)
+	if bite.is_empty():
+		return bite
+	# Grow the bite through the section's solid cells, in dig order.
+	var grew := true
+	while grew and bite.size() < bite_cells:
+		grew = false
+		for c in solid:
+			if not bite.has(c) and _next_to_any(c, bite):
+				bite.append(c)
+				grew = true
+				break
+	return bite
+
+
+## How many of the section's cells are still soil.
+func remaining(section: int) -> int:
+	var n := 0
+	for c: Vector2i in _cells[section]:
+		if not soil.is_open(c):
+			n += 1
+	return n
 
 
 ## Plans one new tunnel: an entrance from the surface if there is no network
@@ -151,7 +190,7 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator) -> int:
 		if path.is_empty():
 			continue
 		_commit(&"tunnel", path, _block_cells(path))
-		_commit(kind, ch_pts, _chamber_cells(Vector2i(x0, y0)))
+		_commit(kind, ch_pts, _chamber_cells(Vector2i(x0, y0), g))
 		_links.append_array(extra_links)
 		return ch_id
 	return -1
@@ -399,8 +438,9 @@ func _cover(length: int) -> Array[int]:
 	return out
 
 
-## A rounded hollow: full rectangle with the corners cut off.
-func _chamber_cells(origin: Vector2i) -> Array[Vector2i]:
+## A rounded hollow: full rectangle with the corners cut off. Cells are in dig
+## order: nearest the entry block at `entry` first, so it's hollowed outward.
+func _chamber_cells(origin: Vector2i, entry: Vector2i) -> Array[Vector2i]:
 	var w := chamber_size.x
 	var h := chamber_size.y
 	var out: Array[Vector2i] = []
@@ -409,7 +449,32 @@ func _chamber_cells(origin: Vector2i) -> Array[Vector2i]:
 		var cut := 3 if edge == 0 else (1 if edge == 1 else 0)
 		for x in range(cut, w - cut):
 			out.append(origin + Vector2i(x, y))
+	# Doubled so the entry block's middle is a whole number.
+	var mid := entry * 2 + Vector2i(tunnel_width, tunnel_width)
+	out.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var da := (a * 2 + Vector2i.ONE - mid).length_squared()
+		var db := (b * 2 + Vector2i.ONE - mid).length_squared()
+		if da != db:
+			return da < db
+		return a.y < b.y if a.y != b.y else a.x < b.x)
 	return out
+
+
+## True if c is on the surface row or has an open cell beside it.
+func _touches_open(c: Vector2i) -> bool:
+	if c.y == 0:
+		return true
+	for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		if soil.is_open(c + d):
+			return true
+	return false
+
+
+static func _next_to_any(c: Vector2i, cells: Array[Vector2i]) -> bool:
+	for o in cells:
+		if absi(o.x - c.x) + absi(o.y - c.y) == 1:
+			return true
+	return false
 
 
 @warning_ignore("integer_division")
