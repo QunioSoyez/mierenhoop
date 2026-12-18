@@ -48,3 +48,18 @@ func test_every_farm_reaches_its_target() -> void:
 			f.step()
 		assert_gte(f.soil.open_count(), int(f.open_target() * 0.9),
 				"seed %d: open %d after 3 hours, target %d" % [seed_value, f.soil.open_count(), f.open_target()])
+
+
+const Checks := preload("res://test/farm_checks.gd")
+
+
+func test_refill_keeps_everyone_free_full_colony() -> void:
+	# 24 hours, 60 workers and the queen: reaches target, then keeps refilling.
+	var f := _farm(21, 60)
+	var r: Dictionary = Checks.run(f, 24 * HOUR)
+	assert_eq(r.problems, [] as Array[String], "problems: %s" % [r.problems])
+	assert_gte(Checks.retired_count(f), 6, "several side tunnels refilled (starts %s)" % [r.starts])
+	var open := f.soil.open_count()
+	var target := f.open_target()
+	assert_true(absf(open - target) <= target * 0.1,
+			"open %d is within 10%% of the target %d after 24 hours" % [open, target])

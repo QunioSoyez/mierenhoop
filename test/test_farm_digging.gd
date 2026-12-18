@@ -259,3 +259,75 @@ func test_ants_stay_walkable_while_digging() -> void:
 			for a in f.ants:
 				assert_true(_walkable(f, a.pos), "ant (%s) at %s is in soil at step %d" % [a.job, a.pos, i])
 	assert_true(f.soil.open_count() > 0, "something was dug in an hour")
+
+
+# --- refilling (round 3) ---------------------------------------------------
+
+const Checks := preload("res://test/farm_checks.gd")
+
+
+func test_use_fades_with_its_half_life() -> void:
+	# No workers, so nothing gets dug and no ant walks into the connector.
+	var f := _farm(2, 0)
+	var conn := _connector_of(f, f.queen_chamber)
+	f.tunnels._use[conn] = 1000.0
+	for i in MINUTE:
+		f.step()
+	var one := 1000.0 * pow(0.5, 1.0 / f.tuning.use_half_life_minutes)
+	assert_almost_eq(f.tunnels.use_of(conn), one, 0.01, "faded by one minute's share")
+	for i in (int(f.tuning.use_half_life_minutes) - 1) * MINUTE:
+		f.step()
+	assert_almost_eq(f.tunnels.use_of(conn), 500.0, 0.5, "halved after one half-life")
+
+
+func test_refill_keeps_everyone_free() -> void:
+	var f := _farm(12, 20)
+	var r: Dictionary = Checks.run(f, 6 * HOUR)
+	assert_eq(r.problems, [] as Array[String], "problems: %s" % [r.problems])
+	var filled := Checks.retired_count(f)
+	assert_gte(filled, 2, "at least two side tunnels refilled in 6 hours (starts %s)" % [r.starts])
+	# Refills start only near the target, and the next one is due
+	# refill_minutes (+-jitter) after the previous one ends.
+	var share := f.tuning.refill_at_share
+	for s in r.starts:
+		assert_gte(s[1], int(s[2] * share) - 8, "refill at minute %d started near the target" % s[0])
+	var least := f.tuning.refill_minutes * (1.0 - f.tuning.refill_jitter) - 1
+	for k in r.ends.size():
+		if k + 1 < r.starts.size():
+			var gap: int = r.starts[k + 1][0] - r.ends[k]
+			assert_gte(float(gap), least, "gap after the refill ending at minute %d" % r.ends[k])
+	# Refilling opens room, and the colony digs new tunnels to make it up.
+	var open := f.soil.open_count()
+	var target := f.open_target()
+	assert_true(absf(open - target) <= target * 0.1,
+			"open %d is within 10%% of the target %d after 6 hours" % [open, target])
+
+
+func test_refill_is_dropped_without_pellets() -> void:
+	var t := TuningValues.new()
+	t.start_workers = 20
+	t.refill_at_share = 0.0  # refill as soon as anything can be filled
+	t.refill_minutes = 1.0
+	t.refill_jitter = 0.0
+	var f := Farm.new(14, t)
+	var i := 0
+	while f.refill_section < 0 and i < 3 * HOUR:
+		f.step()
+		i += 1
+	var id := f.refill_section
+	assert_true(id >= 0, "a refill started")
+	if id < 0:
+		return
+	# Keep the mounds empty (diggers may still drop pellets).
+	var dropped := false
+	for j in 10 * MINUTE:
+		while f.soil.take_pellet(0):
+			pass
+		f.step()
+		if f.refill_section != id:
+			dropped = true
+			break
+	assert_true(dropped, "the refill is given up without pellets")
+	assert_false(f.tunnels.is_retired(id), "the half-filled tunnel isn't retired")
+	for a in f.ants:
+		assert_ne(a.job, &"refill", "no ant is still refilling")
