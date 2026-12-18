@@ -19,7 +19,10 @@ const KEYS := {
 	food = ["pile_crumbs", "max_piles", "pile_scraps", "chamber_crumbs",
 		"max_food_chambers", "next_food_chamber_at", "meal_hours", "queen_meal_minutes",
 		"eat_seconds", "crumb_seconds", "feed_below", "waste_columns"],
-	jobs = ["food_share", "waste_carriers", "skip_chance"],
+	young = ["clutch_min", "clutch_max", "clutch_minutes", "egg_minutes", "larva_minutes",
+		"max_colony", "drone_chance", "drone_from_workers", "max_drones",
+		"second_brood_at", "max_brood_chambers"],
+	jobs = ["food_share", "waste_carriers", "skip_chance", "nurse_share"],
 }
 
 # [farm]
@@ -95,6 +98,23 @@ var waste_carriers := 3  # at most this many carry scraps and bodies
 ## Chance a free worker passes over a job (carrying food or waste) for a
 ## lower one, so the colony doesn't all rush to one thing.
 var skip_chance := 0.1
+var nurse_share := 0.25  # at most this share of the workers nurse (move or feed young)
+# [young] (design §5.3)
+var clutch_min := 4  # eggs in one clutch, picked at random between
+var clutch_max := 6
+var clutch_minutes := 20.0  # the queen lays at most this often
+var egg_minutes := 10.0  # an egg hatches into a larva after this long
+var larva_minutes := 20.0  # a fed larva becomes an adult after this long
+## The colony's limit: queen, workers, drones, eggs and larvae.
+var max_colony := 60
+## Chance a larva becomes a drone, once there are drone_from_workers workers
+## and fewer than max_drones drones.
+var drone_chance := 0.1
+var drone_from_workers := 30
+var max_drones := 3
+## A second brood chamber is planned once the first holds this many young.
+var second_brood_at := 12
+var max_brood_chambers := 2
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
 ## gives the defaults (with a warning), so the app always starts.

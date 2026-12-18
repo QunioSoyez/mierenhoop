@@ -16,6 +16,8 @@ var pool: StringName
 ## Chance a free worker passes this job over for a lower one, so the colony
 ## doesn't all rush to the top job. 0 = never (no random draw is made).
 var skip_chance := 0.0
+## Drones only take kinds marked for them (eating); workers take any.
+var for_drones := false
 ## Held weakly (set by Jobs.add_kind), so the farm can be freed.
 var farm: Farm:
 	get:

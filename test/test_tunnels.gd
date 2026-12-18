@@ -416,6 +416,32 @@ func test_chamber_is_dug_from_its_entry_outward() -> void:
 		assert_lte(_cheb(c, top_middle), 4, "first bite %s is near the entry" % c)
 
 
+func test_reserved_cells_are_never_bitten_again() -> void:
+	# Up to 3 diggers share a chamber (plan Phase 2 round 3): each asks for its
+	# bite with the others' bites reserved, so no two take the same cell.
+	var t := _new_tunnels()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var ch := t.plan_chamber(&"queen", rng)
+	assert_gte(ch, 0)
+	t.soil.dig(t.cells_of(ch - 1))  # the connector
+	t.soil.dig(t.next_cells(ch))  # a first bite, so the face is wider
+	var reserved: Array[Vector2i] = []
+	for k in 3:
+		var bite := t.next_cells(ch, reserved)
+		assert_eq(bite.size(), 4, "bite %d is full size" % k)
+		assert_true(_connected(bite), "bite %d is connected" % k)
+		for c in bite:
+			assert_false(reserved.has(c), "bite %d doesn't take reserved %s" % [k, c])
+			assert_false(t.soil.is_open(c), "bite %d is soil" % k)
+			assert_true(t.cells_of(ch).has(c), "bite %d is in the chamber" % k)
+		reserved.append_array(bite)
+	assert_eq(t.next_cells(ch), t.next_cells(ch, []), "no reserved = the usual bite")
+	var open := t.soil.open_count()
+	t.next_cells(ch, reserved)
+	assert_eq(t.soil.open_count(), open, "reserving digs nothing")
+
+
 # --- routes (round 2) --------------------------------------------------------
 
 const SIDES: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]

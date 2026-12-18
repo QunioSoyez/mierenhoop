@@ -6,7 +6,8 @@ extends RefCounted
 ## that has something to do; a kind with a skip_chance is sometimes passed
 ## over. With nothing to do, it wanders. No drawing, no clock.
 ##
-## Pools and their limits: "soil" (dig + refill) = Farm.max_diggers().
+## Pools and their limits: "soil" (dig + refill) = Farm.max_diggers(); the
+## others are set by Farm. Drones only take kinds marked for_drones.
 
 ## The farm, held weakly: the farm owns its Jobs, so a strong reference back
 ## would keep both alive forever (RefCounted can't break loops).
@@ -88,6 +89,8 @@ func arrived(a: Ant) -> void:
 ## Returns false if there's none.
 func choose(a: Ant) -> bool:
 	for k in _kinds:
+		if a.kind == &"drone" and not k.for_drones:
+			continue
 		if count(k.pool) >= limit(k.pool):
 			continue
 		if k.skip_chance > 0.0 and farm.rng.randf() < k.skip_chance:

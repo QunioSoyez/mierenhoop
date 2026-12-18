@@ -1,11 +1,12 @@
 class_name Colony
 extends RefCounted
 ## The colony's things that aren't soil or ants (design §5.3-§5.6): food piles
-## on the surface, crumbs stored in food chambers, scraps, and the waste
-## corner. From later rounds: young, bodies, trouble. Just data and counts;
-## the jobs move things between them. No drawing, no clock.
+## on the surface, crumbs stored in food chambers, scraps, the waste corner,
+## and the young (eggs and larvae). From later rounds: bodies, trouble. Just
+## data and counts; the jobs move things between them. No drawing, no clock.
 ##
 ## Crumbs are never lost or made: fed = on piles + carried + stored + eaten.
+## Young are never lost: laid = young (lying or carried) + grown.
 
 
 ## A pile of crumbs on the surface (Farm.feed).
@@ -51,6 +52,24 @@ class Item:
 		x = px
 
 
+## An egg or a larva (design §5.3). It lies in a chamber or anywhere it was put
+## down, or is carried by a nurse (then pos is where it was picked up).
+class Young:
+	extends RefCounted
+	var stage: StringName = &"egg"  # &"egg" or &"larva"
+	var laid_at: int  # step it was laid
+	var fed := false  # a larva has had its one crumb
+	var chamber := -1  # section id it lies in, or -1 (carried, or put down elsewhere)
+	var pos: Vector2  # cell centre it lies at
+	var taken := false  # a nurse is on its way to move or feed it
+	var carried := false
+
+	func _init(at_step: int, p: Vector2, in_chamber: int) -> void:
+		laid_at = at_step
+		pos = p
+		chamber = in_chamber
+
+
 var piles: Array[Pile] = []
 ## Food chamber section id -> Store.
 var stores := {}
@@ -60,6 +79,10 @@ var scraps: Array[Item] = []
 var waste: Array[Item] = []
 var fed := 0  # crumbs ever given
 var eaten := 0  # crumbs ever eaten
+## Eggs and larvae, lying or carried, oldest first.
+var young: Array[Young] = []
+var laid := 0  # eggs ever laid
+var grown := 0  # young that became adults
 
 
 func add_pile(x: int, crumbs: int) -> Pile:
@@ -92,4 +115,13 @@ func food() -> int:
 		n += p.crumbs
 	for id in stores:
 		n += stores[id].crumbs
+	return n
+
+
+## Young lying in chamber `id` (not carried).
+func young_in(id: int) -> int:
+	var n := 0
+	for y in young:
+		if y.chamber == id and not y.carried:
+			n += 1
 	return n

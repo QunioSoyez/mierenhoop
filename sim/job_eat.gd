@@ -10,6 +10,7 @@ func _init() -> void:
 	name = &"eat"
 	priority = 5  # before every other job
 	pool = &"self"
+	for_drones = true
 
 
 func find(a: Ant) -> Variant:

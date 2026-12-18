@@ -3,7 +3,7 @@ extends RefCounted
 ## One ant (design §4, §5.3). Positions are in cell units: cell (x, y) covers
 ## x..x+1, y..y+1, and the surface row is y = -1. No drawing, no clock.
 
-var kind: StringName  # &"worker" or &"queen" (drones come in Phase 2)
+var kind: StringName  # &"worker", &"queen" or &"drone"
 var pos: Vector2
 ## Where it was when the last step began, so the view can blend between steps.
 var prev_pos: Vector2
@@ -15,12 +15,13 @@ var stage: StringName = &""
 var section := -1  # section it's digging, or -1
 var bite: Array[Vector2i] = []  # cells it's about to bite out
 var carrying := 0  # soil cells carried
-## Something else carried: &"" (nothing), &"crumb" or &"scrap".
+## Something else carried: &"" (nothing), &"crumb", &"scrap", &"egg" or &"larva".
 var load: StringName = &""
 ## What the job is about: a pile or store to take a crumb from, an item to
 ## carry. Null when there's none.
 var task: Variant = null
-## Where a carried crumb is going (a Colony.Store), or null.
+## Where a carried crumb is going (a Colony.Store), the brood chamber a young
+## is going to (section id), the larva a crumb is for (Colony.Young), or null.
 var dest: Variant = null
 var tries := 0  # attempts at a step that can fail (catching up with the queen)
 ## Step its next meal is due (design §5.5). Never starves; it just waits.

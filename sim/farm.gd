@@ -23,6 +23,16 @@ extends RefCounted
 ## from the mound by the nearest entrance, pack it into the tunnel from the tip
 ## back, repeat. The space it frees lets diggers dig a new tunnel. Routes' use
 ## of each section fades with a half-life of use_half_life_minutes.
+##
+## Young (design §5.3): once the queen is in her dug chamber and a brood
+## chamber is dug, she lays a clutch at most every clutch_minutes while there's
+## a free crumb somewhere and room under max_colony (fewer eggs near the
+## limit). Nurses (JobMoveYoung, JobFeedLarva) carry the young to the brood
+## chamber with the fewest and feed each larva one crumb. An egg hatches after
+## egg_minutes; a fed larva grows up larva_minutes later, where it lies (one
+## that's carried or about to be picked up waits). It becomes a worker, or a
+## drone by chance once there are enough workers. A second brood chamber is
+## planned once the first holds second_brood_at young.
 
 const STEP_SECONDS := 0.1
 ## A longer gap than this (sleep, a stall) is not caught up (design §7).
@@ -65,6 +75,11 @@ var _plan_wait := 0  # step before which plan_tunnel isn't tried again
 var _refill_due := -1  # step a refill is due, or -1 until open space is near target
 ## A refill given up for lack of pellets: the next refill finishes it first.
 var _half_filled := -1
+## Sections on the dig list that are start chambers or lead to one (set),
+## refreshed by next_dig_section.
+var _leads := {}
+## Step the queen may lay her next clutch.
+var _next_clutch := 0
 ## A refill is due but nothing can be filled: diggers may finish tunnels
 ## they've started, even past the target, until a refill can be picked.
 var _unstick := false
@@ -117,9 +132,12 @@ func step() -> void:
 	for a in ants:
 		jobs.update(a)
 	steps += 1
+	_grow_young()
+	_lay_clock()
 	if steps % MINUTE_STEPS == 0:
 		tunnels.decay_use(pow(0.5, 1.0 / tuning.use_half_life_minutes))
 		_check_food_chambers()
+		_check_brood_chambers()
 	_refill_clock()
 
 
@@ -197,7 +215,12 @@ func refill_due() -> int:
 
 ## How many workers may carry food at once.
 func max_food_carriers() -> int:
-	return maxi(1, floori(_worker_count() * tuning.food_share))
+	return maxi(1, floori(worker_count() * tuning.food_share))
+
+
+## How many workers may nurse (move young, feed larvae) at once.
+func max_nurses() -> int:
+	return maxi(1, floori(worker_count() * tuning.nurse_share))
 
 
 func _max_waste_carriers() -> int:
@@ -214,7 +237,7 @@ func _no_limit() -> int:
 
 ## How many workers may dig at once.
 func max_diggers() -> int:
-	return maxi(1, floori(_worker_count() * tuning.digger_share))
+	return maxi(1, floori(worker_count() * tuning.digger_share))
 
 
 # --- ants ------------------------------------------------------------------
@@ -225,8 +248,12 @@ func _add_jobs() -> void:
 	jobs.pool_limits[&"queen"] = _one
 	jobs.pool_limits[&"food"] = max_food_carriers
 	jobs.pool_limits[&"waste"] = _max_waste_carriers
+	jobs.pool_limits[&"nurse"] = max_nurses
 	jobs.add_kind(JobEat.new())
 	jobs.add_kind(JobFeedQueen.new())
+	for nurse: JobKind in [JobFeedLarva.new(), JobMoveYoung.new()]:
+		nurse.skip_chance = tuning.skip_chance
+		jobs.add_kind(nurse)
 	var carry := JobCarryFood.new()
 	carry.skip_chance = tuning.skip_chance
 	jobs.add_kind(carry)
@@ -290,10 +317,18 @@ func surface_spot() -> Vector2:
 	return Vector2(rng.randi_range(1, soil.width - 2) + 0.5, -0.5)
 
 
-func _worker_count() -> int:
+func worker_count() -> int:
+	return _count_kind(&"worker")
+
+
+func drone_count() -> int:
+	return _count_kind(&"drone")
+
+
+func _count_kind(kind: StringName) -> int:
 	var n := 0
 	for a in ants:
-		if a.kind == &"worker":
+		if a.kind == kind:
 			n += 1
 	return n
 
@@ -322,13 +357,13 @@ func standing_spots(bite: Array[Vector2i]) -> Array[Vector2]:
 	return out
 
 
-## True if `id` may get another bite now. Start chambers always may; other
-## sections only while open space is under the target, or (while a refill is
-## stuck) if they're already started.
+## True if `id` may get another bite now. Start chambers (and the tunnels
+## leading to them) always may; other sections only while open space is under
+## the target, or (while a refill is stuck) if they're already started.
 func may_dig(id: int) -> bool:
 	if tunnels.remaining(id) == 0:
 		return false
-	return _start.has(id) or soil.open_count() < open_target() \
+	return _start.has(id) or _leads.has(id) or soil.open_count() < open_target() \
 			or (_unstick and tunnels.is_started(id))
 
 
@@ -340,9 +375,14 @@ func next_dig_section(busy: Dictionary) -> int:
 	for id in _work.duplicate():
 		if tunnels.remaining(id) == 0 and not busy.has(id):
 			section_done(id)
-	for id in _work:
-		if not busy.has(id) and may_dig(id) and not tunnels.next_cells(id).is_empty():
-			return id
+	# Chambers, their connectors and the tunnels leading to them first, then
+	# other tunnels, oldest first.
+	_leads = _leading_to_chambers()
+	for chambers_first in [true, false]:
+		for id in _work:
+			if _leads.has(id) == chambers_first and not busy.has(id) and may_dig(id) \
+					and not tunnels.next_cells(id).is_empty():
+				return id
 	if not _queen_done() or steps < _plan_wait:
 		return -1
 	var id := _plan_pending()
@@ -393,6 +433,24 @@ func _plan_pending() -> int:
 	return ready
 
 
+## Start-chamber sections on the dig list, and every undug tunnel they
+## branch from (as a set).
+func _leading_to_chambers() -> Dictionary:
+	var out := {}
+	var parent := {}
+	for l in tunnels.links():
+		if l.kind == &"branch":
+			parent[l.b] = l.a
+	for id in _work:
+		if not _start.has(id):
+			continue
+		var s: int = id
+		while s >= 0 and not out.has(s):
+			out[s] = true
+			s = parent.get(s, -1)
+	return out
+
+
 ## Start-chamber sections still queued for digging.
 func _start_left() -> int:
 	var n := 0
@@ -403,8 +461,15 @@ func _start_left() -> int:
 
 
 ## Plans a start chamber and queues it and its connector. Returns its id or -1.
+## An extra chamber (food 2-3, brood 2) branches from a tunnel already dug if
+## one fits, so it can be dug at once; otherwise from any tunnel, and the
+## planned tunnels it hangs from are dug first (next_dig_section).
 func _plan_start_chamber(kind: StringName, max_connector: int = 0) -> int:
-	var id := tunnels.plan_chamber(kind, rng, max_connector)
+	var id := -1
+	if not chambers[kind].is_empty():
+		id = tunnels.plan_chamber(kind, rng, max_connector, true)
+	if id < 0:
+		id = tunnels.plan_chamber(kind, rng, max_connector)
 	if id < 0:
 		return -1
 	var conn := _connector_of(id)
@@ -594,6 +659,140 @@ func _check_food_chambers() -> void:
 				or st.crumbs + st.incoming < tuning.next_food_chamber_at * tuning.chamber_crumbs:
 			return
 	_pending.append(&"food")
+
+
+# --- young -----------------------------------------------------------------
+
+## Queen, workers, drones, eggs and larvae.
+func colony_size() -> int:
+	return ants.size() + colony.young.size()
+
+
+## Places left under max_colony.
+func room() -> int:
+	return maxi(0, tuning.max_colony - colony_size())
+
+
+## True when the queen stands in her dug chamber.
+func queen_home() -> bool:
+	if not _queen_done():
+		return false
+	var c := Vector2i(floori(queen.pos.x), floori(queen.pos.y))
+	return tunnels.cells_of(queen_chamber).has(c)
+
+
+## The queen lays up to `n` eggs now (fewer if there's no room), around where
+## she is: on cells of her chamber within a few cells of her when she's home,
+## else right where she stands. Returns how many she laid. Tests call this to
+## lay on demand; the clock calls it for clutches.
+func lay(n: int) -> int:
+	n = mini(n, room())
+	var spots: Array[Vector2i] = []
+	var home := queen_home()
+	if home:
+		for c in tunnels.cells_of(queen_chamber):
+			if (Vector2(c) + Vector2(0.5, 0.5)).distance_to(queen.pos) <= 3.0:
+				spots.append(c)
+	for i in n:
+		var p := queen.pos
+		if not spots.is_empty():
+			p = Vector2(spots[rng.randi_range(0, spots.size() - 1)]) + Vector2(0.5, 0.5)
+		colony.young.append(Colony.Young.new(steps, p, queen_chamber if home else -1))
+	colony.laid += n
+	return n
+
+
+## The dug brood chamber with the fewest young (lying there or on their way),
+## nearest to `from` on a tie, or -1 if none is dug.
+func brood_for(from: Vector2) -> int:
+	var best := -1
+	var best_n := 0
+	var best_d := INF
+	for id in chambers[&"brood"]:
+		if tunnels.remaining(id) > 0:
+			continue
+		var n := colony.young_in(id)
+		for a in ants:
+			if a.job == &"move_young" and a.dest is int and a.dest == id:
+				n += 1
+		var d := from.distance_squared_to(_chamber_middle(id))
+		if best < 0 or n < best_n or (n == best_n and d < best_d):
+			best = id
+			best_n = n
+			best_d = d
+	return best
+
+
+## A random spot in chamber `id`.
+func chamber_spot(id: int) -> Vector2:
+	var cells := tunnels.cells_of(id)
+	return Vector2(cells[rng.randi_range(0, cells.size() - 1)]) + Vector2(0.5, 0.5)
+
+
+## The chamber of `kind` that cell `c` is in, or -1.
+func chamber_at(kind: StringName, c: Vector2i) -> int:
+	for id in chambers[kind]:
+		if tunnels.remaining(id) == 0 and tunnels.cells_of(id).has(c):
+			return id
+	return -1
+
+
+func _brood_dug() -> bool:
+	for id in chambers[&"brood"]:
+		if tunnels.remaining(id) == 0:
+			return true
+	return false
+
+
+func _clutch_steps() -> int:
+	return roundi(tuning.clutch_minutes * 60.0 / STEP_SECONDS)
+
+
+## Lays a clutch when one is due and everything's ready (cheap checks first).
+func _lay_clock() -> void:
+	if steps < _next_clutch or room() == 0 or colony.free_food() <= 0:
+		return
+	if not _brood_dug() or not queen_home():
+		return
+	lay(rng.randi_range(tuning.clutch_min, tuning.clutch_max))
+	_next_clutch = steps + _clutch_steps()
+
+
+## Eggs hatch; fed larvae that are due and lying still grow up.
+func _grow_young() -> void:
+	if colony.young.is_empty():
+		return
+	var egg_steps := roundi(tuning.egg_minutes * 60.0 / STEP_SECONDS)
+	var adult_steps := egg_steps + roundi(tuning.larva_minutes * 60.0 / STEP_SECONDS)
+	for y: Colony.Young in colony.young.duplicate():
+		var age := steps - y.laid_at
+		if y.stage == &"egg" and age >= egg_steps:
+			y.stage = &"larva"
+		if y.stage == &"larva" and y.fed and age >= adult_steps and not y.carried and not y.taken:
+			colony.young.erase(y)
+			colony.grown += 1
+			_grow_up(y.pos)
+
+
+## A new adult where its larva lay: a drone by chance once there are enough
+## workers and room for another drone, else a worker. Its first meal is a full
+## interval away (it was just fed as a larva).
+func _grow_up(p: Vector2) -> void:
+	var kind := &"worker"
+	if worker_count() >= tuning.drone_from_workers and drone_count() < tuning.max_drones:
+		if rng.randf() < tuning.drone_chance:
+			kind = &"drone"
+	var a := _add_ant(kind, p, tuning.worker_speed)
+	a.next_meal = steps + meal_steps()
+
+
+## Once a minute: plan a second brood chamber when the first is busy.
+func _check_brood_chambers() -> void:
+	var ids: Array[int] = chambers[&"brood"]
+	if ids.is_empty() or ids.size() >= tuning.max_brood_chambers or _pending.has(&"brood"):
+		return
+	if tunnels.remaining(ids[0]) == 0 and colony.young_in(ids[0]) >= tuning.second_brood_at:
+		_pending.append(&"brood")
 
 
 # --- tests -----------------------------------------------------------------

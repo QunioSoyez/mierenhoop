@@ -92,13 +92,14 @@ func links() -> Array[Dictionary]:
 ## The next bite for `section`: up to bite_cells solid cells of it, connected
 ## to each other, at least one touching open space or the surface, taken in
 ## dig order. Digs nothing. Empty if the section is fully dug or can't be
-## reached yet (use remaining() to tell which).
-func next_cells(section: int) -> Array[Vector2i]:
+## reached yet (use remaining() to tell which). Cells in `reserved` (other
+## diggers' bites) are left out, so several diggers never take the same cell.
+func next_cells(section: int, reserved: Array[Vector2i] = []) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = _cells[section]
 	var bite: Array[Vector2i] = []
 	var solid: Array[Vector2i] = []
 	for c in cells:
-		if soil.is_open(c):
+		if soil.is_open(c) or reserved.has(c):
 			continue
 		solid.append(c)
 		if bite.is_empty() and _touches_open(c):
@@ -315,9 +316,21 @@ func _plan_branch(tunnel_ids: Array[int], rng: RandomNumberGenerator,
 
 ## Plans a chamber (&"queen", &"food" or &"brood") plus the tunnel leading to
 ## it. The queen chamber sits about halfway down. If max_connector > 0, spots
-## whose connector would be longer than that many points are skipped. Returns
-## the chamber's id, or -1.
-func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: int = 0) -> int:
+## whose connector would be longer than that many points are skipped. With
+## `dug_only`, the connector only branches from tunnels already fully dug, so
+## the chamber can be dug at once (none dug = -1). Returns the chamber's id,
+## or -1.
+func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: int = 0,
+		dug_only: bool = false) -> int:
+	var from_ids := _tunnel_ids()
+	if dug_only:
+		var dug: Array[int] = []
+		for id in from_ids:
+			if remaining(id) == 0:
+				dug.append(id)
+		from_ids = dug
+		if from_ids.is_empty():
+			return -1
 	var cw := chamber_size.x
 	var ch := chamber_size.y
 	for attempt in 40:
@@ -328,7 +341,7 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: i
 		else:
 			y0 = rng.randi_range(_sep + 4, soil.height - 2 - ch)
 		# With a length limit, try spots near the network so the connector fits.
-		var near_ids := _tunnel_ids()
+		var near_ids := from_ids
 		if max_connector > 0 and not near_ids.is_empty():
 			var nid: int = near_ids[rng.randi_range(0, near_ids.size() - 1)]
 			var npts: Array[Vector2i] = _points[nid]
@@ -355,13 +368,12 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: i
 			extra_pts.append([ch_id, q])
 		var extra_links: Array[Dictionary] = [{a = conn_id, b = ch_id, at = g, kind = &"branch"}]
 		var start: Vector2i
-		var tunnel_ids := _tunnel_ids()
-		if tunnel_ids.is_empty():
+		if from_ids.is_empty():
 			# The first connector makes the entrance: keep it in the middle half.
 			start = Vector2i(clampi(w.x + rng.randi_range(-30, 30), soil.width / 4,
 					soil.width * 3 / 4 - tunnel_width), 0)
 		else:
-			var near := _nearest_tunnel_points(w, 5)
+			var near := _nearest_tunnel_points(w, 5, from_ids)
 			var pick: Array = near[rng.randi_range(0, near.size() - 1)]
 			start = pick[1]
 			extra_links.append({a = pick[0], b = conn_id, at = start, kind = &"branch"})
@@ -686,10 +698,11 @@ func _tunnel_ids() -> Array[int]:
 	return out
 
 
-## Up to n [section, point] pairs from tunnels, nearest to `to` first.
-func _nearest_tunnel_points(to: Vector2i, n: int) -> Array:
+## Up to n [section, point] pairs from tunnels (or just `ids`), nearest to
+## `to` first.
+func _nearest_tunnel_points(to: Vector2i, n: int, ids: Array[int] = []) -> Array:
 	var all := []
-	for id in _tunnel_ids():
+	for id in (ids if not ids.is_empty() else _tunnel_ids()):
 		for p: Vector2i in _points[id]:
 			all.append([_cheb(p, to), id, p])
 	all.sort_custom(func(a, b): return a[0] < b[0])
