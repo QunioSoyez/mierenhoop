@@ -1079,6 +1079,12 @@ func hungry() -> bool:
 	return steps - _no_food_since >= roundi(tuning.hungry_hours * 3600.0 / STEP_SECONDS)
 
 
+## Step the food last ran out (no crumb anywhere), or -1 while there's food
+## (the debug panel shows the time left until hungry).
+func no_food_since() -> int:
+	return _no_food_since
+
+
 func in_trouble() -> bool:
 	return hungry() or dirty()
 

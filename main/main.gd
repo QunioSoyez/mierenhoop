@@ -21,6 +21,8 @@ var speed := 1
 var tuning: TuningValues
 var menu: PopupMenu
 var panel: DebugPanel  # dev runs only, else null
+## Debug panel: press Feed and Clean whenever they light up (checked each frame).
+var auto_care := false
 var _step_ms := 0.05  # recent average time per step
 var _actual := 1.0  # recent average real speed
 var _dragging := false
@@ -48,6 +50,11 @@ func new_farm(seed_value: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if auto_care:
+		if farm.needs_feed():
+			farm.feed()
+		if farm.needs_clean():
+			farm.clean()
 	_run_sim(delta)
 	if _dragging:
 		if DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT:
@@ -83,9 +90,21 @@ func _make_panel() -> void:
 	panel.workers_asked.connect(func(n: int) -> void:
 		for i in n:
 			farm.add_worker())
+	panel.feed_asked.connect(func() -> void: farm.feed())
+	panel.clean_asked.connect(func() -> void: farm.clean())
+	panel.bodies_asked.connect(_add_bodies)
+	panel.auto_care_toggled.connect(func(on: bool) -> void: auto_care = on)
 	add_child(panel)
 	panel.show_speed(speed)
 	panel.position = win.position + Vector2i(win.size.x + 12, 0)
+
+
+## Debug panel: `n` worker bodies at random surface spots outside the waste
+## corner, for the carriers to take away (as the tests add them).
+func _add_bodies(n: int) -> void:
+	for i in n:
+		var x := randi_range(1, farm.waste_from() - 1) + 0.5
+		farm.colony.bodies.append(Colony.Item.new(&"body", Vector2(x, -0.5), &"worker"))
 
 
 # --- window ----------------------------------------------------------------
