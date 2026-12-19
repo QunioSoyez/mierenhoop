@@ -1,7 +1,8 @@
 class_name JobCarryWaste
 extends JobKind
-## Carrying waste (design §5.5-§5.6): pick up a scrap lying on the surface
-## (from round 4 also bodies) and carry it to the waste corner, then the next.
+## Carrying waste (design §5.5-§5.6): pick up the nearest scrap or body (a
+## body can lie underground, where its ant died) and carry it to the waste
+## corner, then the next. One per trip.
 
 
 func _init() -> void:
@@ -10,29 +11,35 @@ func _init() -> void:
 	pool = &"waste"
 
 
-## The nearest item nobody is fetching yet.
+## The nearest scrap or body nobody is fetching yet.
 func find(a: Ant) -> Variant:
 	var best: Colony.Item = null
-	for it in farm.colony.scraps:
-		if not it.taken and (best == null or absf(it.x - a.pos.x) < absf(best.x - a.pos.x)):
-			best = it
+	var best_d := INF
+	for list: Array[Colony.Item] in [farm.colony.scraps, farm.colony.bodies]:
+		for it in list:
+			if it.taken:
+				continue
+			var d := a.pos.distance_squared_to(it.pos)
+			if d < best_d:
+				best = it
+				best_d = d
 	return best
 
 
 func start(a: Ant, task: Variant) -> void:
 	a.task = task
 	a.task.taken = true
-	if not go(a, Vector2(a.task.x + 0.5, -0.5), &"to_item"):
+	if not go(a, a.task.pos, &"to_item"):
 		jobs.drop(a)
 
 
+## Puts down anything carried right where the ant is (nothing is lost).
 func release(a: Ant) -> void:
 	if a.task == null:
 		return
 	if a.load != &"":
-		# Put it back down on the surface right here (or right above).
-		a.task.x = clampi(floori(a.pos.x), 1, farm.soil.width - 2)
-		farm.colony.scraps.append(a.task)
+		a.task.pos = a.pos
+		_lying(a.task).append(a.task)
 		a.load = &""
 	a.task.taken = false
 	a.task = null
@@ -53,13 +60,13 @@ func arrived(a: Ant) -> void:
 func next(a: Ant) -> void:
 	match a.stage:
 		&"picking":
-			farm.colony.scraps.erase(a.task)
+			_lying(a.task).erase(a.task)
 			a.load = a.task.kind
 			_go_to_waste(a)
 		&"to_waste":
 			_go_to_waste(a)
 		&"dropping":
-			a.task.x = floori(a.pos.x)
+			a.task.pos = Vector2(floori(a.pos.x) + 0.5, -0.5)
 			a.task.taken = false
 			farm.colony.waste.append(a.task)
 			a.task = null
@@ -71,6 +78,11 @@ func next(a: Ant) -> void:
 				jobs.drop(a)
 		_:
 			jobs.drop(a)
+
+
+## The list an item lies in while it's not carried.
+func _lying(it: Colony.Item) -> Array[Colony.Item]:
+	return farm.colony.bodies if it.kind == &"body" else farm.colony.scraps
 
 
 func _go_to_waste(a: Ant) -> void:

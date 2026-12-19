@@ -23,6 +23,8 @@ const KEYS := {
 		"max_colony", "drone_chance", "drone_from_workers", "max_drones",
 		"second_brood_at", "max_brood_chambers"],
 	jobs = ["food_share", "waste_carriers", "skip_chance", "nurse_share"],
+	aging = ["worker_hours", "drone_hours", "life_jitter", "start_age_max", "keep_workers",
+		"clean_at"],
 }
 
 # [farm]
@@ -117,6 +119,17 @@ var max_drones := 3
 ## A second brood chamber is planned once the first holds this many young.
 var second_brood_at := 12
 var max_brood_chambers := 2
+# [aging] (design §5.3, §5.6)
+var worker_hours := 16.0  # a worker lives this long as an adult (+-life_jitter)
+var drone_hours := 4.0  # a drone lives this long (+-life_jitter)
+var life_jitter := 0.2  # lifespans vary by up to this share either way
+## Start workers have a random age up to this share of their lifespan.
+var start_age_max := 0.6
+## The colony never drops below this many workers: one at its limit waits.
+var keep_workers := 5
+## The Clean button lights up at this many bodies (lying, carried or in the
+## waste corner).
+var clean_at := 10
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
 ## gives the defaults (with a warning), so the app always starts.

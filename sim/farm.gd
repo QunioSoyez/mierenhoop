@@ -34,6 +34,17 @@ extends RefCounted
 ## that's carried or about to be picked up waits). It becomes a worker, or a
 ## drone by chance once there are enough workers. A second brood chamber is
 ## planned once the first holds second_brood_at young.
+##
+## Aging (design §5.3, §5.6): every worker and drone has its own lifespan
+## (worker_hours or drone_hours, +-life_jitter) and ages with farm time as an
+## adult. Start workers have mixed ages. At its limit an ant dies (die()),
+## leaving a body where it was; whatever it carried is put down (young, scraps,
+## bodies), dropped on the mound (soil) or counted as eaten (a crumb). The
+## queen never dies, and the colony never drops below keep_workers workers: one
+## at its limit waits, not aging, until there are more. Lifespans come from
+## their own generator (_life_rng, seeded from the farm's seed), so adding
+## aging didn't change how farms dig, feed and breed. Workers carry bodies and
+## scraps to the waste corner (JobCarryWaste); clean() removes them all.
 
 const STEP_SECONDS := 0.1
 ## A longer gap than this (sleep, a stall) is not caught up (design §7).
@@ -96,11 +107,15 @@ var _next_clutch := 0
 ## A refill is due but nothing can be filled: diggers may finish tunnels
 ## they've started, even past the target, until a refill can be picked.
 var _unstick := false
+## Lifespans and start ages only (see the top), so they don't shift the
+## farm's main random sequence.
+var _life_rng := RandomNumberGenerator.new()
 
 
 func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 	tuning = t if t != null else TuningValues.new()
 	rng.seed = seed_value
+	_life_rng.seed = hash([seed_value, "life"])
 	soil = Soil.new(tuning.soil_width, tuning.soil_height, tuning.max_mound)
 	tunnels = Tunnels.new(soil, tuning.tunnel_width,
 			Vector2i(tuning.chamber_width, tuning.chamber_height),
@@ -110,7 +125,8 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 	queen = _add_ant(&"queen", Vector2(soil.width / 2.0, -0.5), tuning.queen_speed)
 	queen.next_meal = queen_meal_steps()
 	for i in tuning.start_workers:
-		add_worker()
+		var w := add_worker()
+		w.age = _life_rng.randf_range(0.0, tuning.start_age_max * w.lifespan)
 	for i in tuning.start_piles:
 		feed()
 	queen_chamber = _plan_start_chamber(&"queen")
@@ -145,6 +161,7 @@ func step() -> void:
 	for a in ants:
 		jobs.update(a)
 	steps += 1
+	_age_ants()
 	_grow_young()
 	_lay_clock()
 	if steps % MINUTE_STEPS == 0:
@@ -181,6 +198,15 @@ func add_worker() -> Ant:
 	var x := rng.randi_range(1, soil.width - 2) + 0.5
 	var a := _add_ant(&"worker", Vector2(x, -0.5), tuning.worker_speed)
 	a.next_meal = steps + rng.randi_range(0, meal_steps() - 1)
+	return a
+
+
+## Adds a drone at a random spot on the surface (tests, debug panel), first
+## meal a full interval away.
+func add_drone() -> Ant:
+	var x := rng.randi_range(1, soil.width - 2) + 0.5
+	var a := _add_ant(&"drone", Vector2(x, -0.5), tuning.worker_speed)
+	a.next_meal = steps + meal_steps()
 	return a
 
 
@@ -279,8 +305,24 @@ func _add_jobs() -> void:
 
 func _add_ant(kind: StringName, p: Vector2, speed: float) -> Ant:
 	var a := Ant.new(kind, p, speed)
+	a.lifespan = lifespan(kind)
 	ants.append(a)
 	return a
+
+
+## A new lifespan for an ant of `kind`, in seconds of farm time: worker_hours
+## or drone_hours, +-life_jitter. 0 for the queen (she never dies).
+func lifespan(kind: StringName) -> float:
+	var hours := 0.0
+	match kind:
+		&"worker":
+			hours = tuning.worker_hours
+		&"drone":
+			hours = tuning.drone_hours
+		_:
+			return 0.0
+	var j := tuning.life_jitter
+	return hours * 3600.0 * _life_rng.randf_range(1.0 - j, 1.0 + j)
 
 
 ## Stand still for a random rest time.
@@ -633,7 +675,7 @@ func _refill_interval() -> int:
 ## The half-filled tunnel if it's free, else the least-used fillable one that
 ## has no unfinished tunnel hanging off it. -1 if none.
 func _pick_refill() -> int:
-	var occupied := _occupied()
+	var occupied := occupied()
 	if _half_filled >= 0:
 		var cells := tunnels.cells_of(_half_filled)
 		for c in occupied:
@@ -664,14 +706,28 @@ func refill_ended(section: int, gave_up: bool) -> void:
 	_refill_due = steps + _refill_interval()
 
 
-## Every ant's cell and walking destination.
-func _occupied() -> Array[Vector2i]:
+## Cells a refill must leave alone: every ant's cell and walking
+## destination, and every lying body, scrap and young (design §5.1).
+func occupied() -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	for a in ants:
 		out.append(Vector2i(floori(a.pos.x), floori(a.pos.y)))
 		if a.is_walking():
 			var end := a.path[a.path.size() - 1]
 			out.append(Vector2i(floori(end.x), floori(end.y)))
+	out.append_array(lying_cells())
+	return out
+
+
+## Cells where a body, scrap or young lies (not carried).
+func lying_cells() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for list: Array[Colony.Item] in [colony.bodies, colony.scraps]:
+		for it in list:
+			out.append(Vector2i(floori(it.pos.x), floori(it.pos.y)))
+	for y in colony.young:
+		if not y.carried:
+			out.append(Vector2i(floori(y.pos.x), floori(y.pos.y)))
 	return out
 
 
@@ -731,7 +787,7 @@ func take_crumb(source: Variant) -> void:
 		colony.piles.erase(source)
 		for i in tuning.pile_scraps:
 			var x := clampi(source.x + rng.randi_range(-2, 2), 1, waste_from() - 1)
-			colony.scraps.append(Colony.Item.new(&"scrap", x))
+			colony.scraps.append(Colony.Item.new(&"scrap", Vector2(x + 0.5, -0.5)))
 
 
 ## Ant `a` has eaten a crumb (already taken from wherever it was).
@@ -894,6 +950,74 @@ func _check_brood_chambers() -> void:
 		return
 	if tunnels.remaining(ids[0]) == 0 and colony.young_in(ids[0]) >= tuning.second_brood_at:
 		_pending.append(&"brood")
+
+
+# --- aging and bodies ---------------------------------------------------------
+
+## Every worker and drone ages one step. Drones die at their limit; workers
+## too, but never below keep_workers: the rest wait at their limit.
+func _age_ants() -> void:
+	var due: Array[Ant] = []
+	for a in ants:
+		if a.lifespan <= 0.0:
+			continue  # the queen
+		a.age += STEP_SECONDS
+		if a.age >= a.lifespan:
+			due.append(a)
+	if due.is_empty():
+		return
+	var spare := worker_count() - tuning.keep_workers
+	for a in due:
+		if a.kind != &"worker":
+			die(a)
+		elif spare > 0:
+			die(a)
+			spare -= 1
+		else:
+			a.age = a.lifespan  # protected: stops aging at its limit
+
+
+## Ant `a` dies now (the aging clock; tests call it too). It leaves a body
+## where it is. Its job is dropped, which puts down anything it carried (young,
+## a scrap or body) or counts a crumb as eaten; carried soil goes to the mound.
+## The queen never dies.
+func die(a: Ant) -> void:
+	if a == queen or not ants.has(a):
+		return
+	jobs.drop(a)
+	loose_cells += a.carrying
+	a.carrying = 0
+	ants.erase(a)
+	colony.died += 1
+	colony.bodies.append(Colony.Item.new(&"body", a.pos, a.kind))
+
+
+## Bodies lying, carried, and in the waste corner.
+func body_count() -> int:
+	var n := colony.bodies.size()
+	for a in ants:
+		if a.load == &"body":
+			n += 1
+	for it in colony.waste:
+		if it.kind == &"body":
+			n += 1
+	return n
+
+
+## True when the Clean button should light up.
+func needs_clean() -> bool:
+	return body_count() >= tuning.clean_at
+
+
+## Clean (design §5.6): every body and scrap goes at once, lying, carried or in
+## the waste corner. The soil mounds stay (ants refill tunnels from them).
+func clean() -> void:
+	for a in ants:
+		if a.job == &"carry_waste":
+			jobs.drop(a)
+	colony.bodies.clear()
+	colony.scraps.clear()
+	colony.waste.clear()
 
 
 # --- tests -----------------------------------------------------------------

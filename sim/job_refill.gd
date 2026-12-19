@@ -95,12 +95,17 @@ func _go_to_fill(a: Ant) -> void:
 	farm.rest(a)  # stays "to_fill" and tries again after a rest
 
 
-## Pack the pellet into the bite. Waits while another ant stands in it.
+## Pack the pellet into the bite. Waits while another ant stands in it, or a
+## body, scrap or young lies in it (someone will carry it off).
 func _fill(a: Ant) -> void:
 	var bite := farm.tunnels.next_fill_cells(farm.refill_section)
 	if bite.is_empty():
 		_finish(a)
 		return
+	for c in farm.lying_cells():
+		if bite.has(c):
+			a.wait = 1.0
+			return
 	for other in farm.ants:
 		var c := Vector2i(floori(other.pos.x), floori(other.pos.y))
 		if bite.has(c):

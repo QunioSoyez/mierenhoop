@@ -7,6 +7,8 @@ extends RefCounted
 ##
 ## Crumbs are never lost or made: fed = on piles + carried + stored + eaten.
 ## Young are never lost: laid = young (lying or carried) + grown.
+## Bodies are never lost (until Clean): died = bodies lying + carried + in the
+## waste corner.
 
 
 ## A pile of crumbs on the surface (Farm.feed).
@@ -39,17 +41,23 @@ class Store:
 		return crumbs - reserved
 
 
-## A scrap or (from round 4) a body: on the surface, carried, or in the waste
-## corner.
+## A scrap or a body: lying where it was dropped or died (a body can be
+## underground), carried, or in the waste corner.
 class Item:
 	extends RefCounted
-	var kind: StringName  # &"scrap"
-	var x: int  # surface column
+	var kind: StringName  # &"scrap" or &"body"
+	var pos: Vector2  # cell centre it lies at (the surface row is y = -0.5)
+	var of: StringName  # a body's ant kind (&"worker" or &"drone"), else &""
 	var taken := false  # an ant is on its way to pick it up
+	## Surface column (or column it lies in).
+	var x: int:
+		get:
+			return floori(pos.x)
 
-	func _init(k: StringName, px: int) -> void:
+	func _init(k: StringName, p: Vector2, ant_kind: StringName = &"") -> void:
 		kind = k
-		x = px
+		pos = p
+		of = ant_kind
 
 
 ## An egg or a larva (design §5.3). It lies in a chamber or anywhere it was put
@@ -73,9 +81,11 @@ class Young:
 var piles: Array[Pile] = []
 ## Food chamber section id -> Store.
 var stores := {}
-## Scraps lying on the surface, waiting to be carried to the waste corner.
+## Scraps lying around, waiting to be carried to the waste corner.
 var scraps: Array[Item] = []
-## What's been put in the waste corner.
+## Bodies lying where their ant died (or where a carrier put them down).
+var bodies: Array[Item] = []
+## Scraps and bodies put in the waste corner.
 var waste: Array[Item] = []
 var fed := 0  # crumbs ever given
 var eaten := 0  # crumbs ever eaten
@@ -83,6 +93,7 @@ var eaten := 0  # crumbs ever eaten
 var young: Array[Young] = []
 var laid := 0  # eggs ever laid
 var grown := 0  # young that became adults
+var died := 0  # ants ever died
 
 
 func add_pile(x: int, crumbs: int) -> Pile:

@@ -8,9 +8,13 @@ const MINUTE := 600  # steps
 const HOUR := 36000  # steps
 
 
+## Ants here never die of old age (Phase 2 round 4): these are digging and
+## refilling tests, so the colony stays the size it starts at. Aging with a
+## real colony is the long run's job (round 7).
 func _farm(seed_value: int = 1, workers: int = 5) -> Farm:
 	var t := TuningValues.new()
 	t.start_workers = workers
+	t.worker_hours = 1.0e6
 	return Farm.new(seed_value, t)
 
 

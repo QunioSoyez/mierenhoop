@@ -8,14 +8,17 @@ var pos: Vector2
 ## Where it was when the last step began, so the view can blend between steps.
 var prev_pos: Vector2
 var speed: float  # cells per second of farm time
-var age := 0.0  # seconds of farm time (used from Phase 2)
+var age := 0.0  # seconds of farm time as an adult
+## Seconds of farm time it lives (Farm.lifespan). 0 for the queen: she never dies.
+var lifespan := 0.0
 var job: StringName = &"idle"  # &"idle" or a JobKind's name (&"dig", &"eat"...)
 ## Where it is in its job, e.g. &"to_face", &"biting", &"to_drop", &"dropping".
 var stage: StringName = &""
 var section := -1  # section it's digging, or -1
 var bite: Array[Vector2i] = []  # cells it's about to bite out
 var carrying := 0  # soil cells carried
-## Something else carried: &"" (nothing), &"crumb", &"scrap", &"egg" or &"larva".
+## Something else carried: &"" (nothing), &"crumb", &"scrap", &"body", &"egg"
+## or &"larva".
 var load: StringName = &""
 ## What the job is about: a pile or store to take a crumb from, an item to
 ## carry. Null when there's none.
