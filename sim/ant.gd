@@ -30,6 +30,8 @@ var tries := 0  # attempts at a step that can fail (catching up with the queen)
 ## Step its next meal is due (design §5.5). Never starves; it just waits.
 var next_meal := 0
 var meals := 0  # meals eaten
+## A drone in the air (JobFly): it moves at fly_speed and needs no open cells.
+var flying := false
 ## Route being walked: cell centres, and the index of the next one.
 var path := PackedVector2Array()
 var path_i := 0

@@ -26,6 +26,8 @@ const KEYS := {
 	aging = ["worker_hours", "drone_hours", "life_jitter", "start_age_max", "keep_workers",
 		"clean_at"],
 	trouble = ["dirty_at", "hungry_hours", "trouble_speed", "trouble_aging"],
+	drones = ["fly_chance", "fly_speed", "fly_loops_min", "fly_loops_max", "sky_low", "sky_high",
+		"loop_min_width", "loop_max_width", "loop_min_height", "loop_max_height", "sky_margin"],
 }
 
 # [farm]
@@ -140,6 +142,20 @@ var hungry_hours := 2.0
 ## speed, workers and drones age this many times as fast, the queen doesn't lay.
 var trouble_speed := 0.7
 var trouble_aging := 1.5
+# [drones] (design §5.3) heights are in cells above the soil line
+## After each rest, a drone flies with this chance (otherwise it walks
+## somewhere on the surface and rests again).
+var fly_chance := 0.4
+var fly_speed := 8.0  # cells per second (x the trouble speed)
+var fly_loops_min := 1  # laps of one oval per flight
+var fly_loops_max := 3
+var sky_low := 20  # loops stay between these heights
+var sky_high := 45
+var loop_min_width := 20  # size of one oval, in cells
+var loop_max_width := 60
+var loop_min_height := 6
+var loop_max_height := 20
+var sky_margin := 4  # loops keep this many cells from the side glass
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
 ## gives the defaults (with a warning), so the app always starts.

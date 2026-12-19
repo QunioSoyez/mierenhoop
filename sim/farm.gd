@@ -54,6 +54,13 @@ extends RefCounted
 ## running, so a due clutch comes as soon as trouble ends). Clean ends dirty
 ## and Feed ends hungry at once; the hungry clock starts over each time the
 ## food runs out. The effects are fixed at the start of each step.
+##
+## Drones (design §5.3): they eat like workers and otherwise rest on the
+## surface (never in the waste corner) and fly short loops in the sky
+## (JobFly). Their rests, spots and flights use their own generator
+## (drone_rng), so how drones fly doesn't shift the main random sequence; a
+## farm that never has a drone runs exactly as before. One that dies in the
+## air falls straight down to the surface.
 
 const STEP_SECONDS := 0.1
 ## A longer gap than this (sleep, a stall) is not caught up (design §7).
@@ -119,6 +126,9 @@ var _unstick := false
 ## Lifespans and start ages only (see the top), so they don't shift the
 ## farm's main random sequence.
 var _life_rng := RandomNumberGenerator.new()
+## A drone's rests, surface spots and flights (see the top). Phase 4 saving
+## must store this one too.
+var drone_rng := RandomNumberGenerator.new()
 ## Step the food last ran out (no crumb anywhere), or -1 while there's food.
 var _no_food_since := -1
 ## Trouble at the start of this step (in_trouble()), so every ant in the step
@@ -130,6 +140,7 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 	tuning = t if t != null else TuningValues.new()
 	rng.seed = seed_value
 	_life_rng.seed = hash([seed_value, "life"])
+	drone_rng.seed = hash([seed_value, "drones"])
 	soil = Soil.new(tuning.soil_width, tuning.soil_height, tuning.max_mound)
 	tunnels = Tunnels.new(soil, tuning.tunnel_width,
 			Vector2i(tuning.chamber_width, tuning.chamber_height),
@@ -317,6 +328,7 @@ func _add_jobs() -> void:
 	jobs.add_kind(waste)
 	jobs.add_kind(JobRefill.new())
 	jobs.add_kind(JobDig.new())
+	jobs.add_kind(JobFly.new())
 
 
 func _add_ant(kind: StringName, p: Vector2, speed: float) -> Ant:
@@ -343,7 +355,19 @@ func lifespan(kind: StringName) -> float:
 
 ## Stand still for a random rest time.
 func rest(a: Ant) -> void:
-	a.wait = rng.randf_range(tuning.rest_min_seconds, tuning.rest_max_seconds)
+	var r := drone_rng if a.kind == &"drone" else rng
+	a.wait = r.randf_range(tuning.rest_min_seconds, tuning.rest_max_seconds)
+
+
+## Where an ant with nothing to do walks to before resting: a drone to the
+## surface (drone_spot), anyone else anywhere (random_spot).
+func idle_spot(a: Ant) -> Vector2:
+	return drone_spot() if a.kind == &"drone" else random_spot()
+
+
+## A random surface spot outside the waste corner, from drone_rng.
+func drone_spot() -> Vector2:
+	return Vector2(drone_rng.randi_range(1, waste_from() - 1) + 0.5, -0.5)
 
 
 ## Walk to `to`, or rest if there's no way there.
@@ -997,7 +1021,7 @@ func _age_ants() -> void:
 ## Ant `a` dies now (the aging clock; tests call it too). It leaves a body
 ## where it is. Its job is dropped, which puts down anything it carried (young,
 ## a scrap or body) or counts a crumb as eaten; carried soil goes to the mound.
-## The queen never dies.
+## The queen never dies. A drone that dies in the air falls straight down.
 func die(a: Ant) -> void:
 	if a == queen or not ants.has(a):
 		return
@@ -1006,7 +1030,10 @@ func die(a: Ant) -> void:
 	a.carrying = 0
 	ants.erase(a)
 	colony.died += 1
-	colony.bodies.append(Colony.Item.new(&"body", a.pos, a.kind))
+	var at := a.pos
+	if at.y < -0.5:  # died in the air: falls straight down to the surface
+		at = Vector2(clampi(floori(at.x), 1, soil.width - 2) + 0.5, -0.5)
+	colony.bodies.append(Colony.Item.new(&"body", at, a.kind))
 
 
 ## Bodies lying, carried, and in the waste corner.

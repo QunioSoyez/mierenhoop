@@ -232,11 +232,11 @@ func test_never_over_three_drones() -> void:
 		most = maxi(most, f.drone_count())
 		if i % MINUTE == 0:
 			for a in f.ants:
-				if a.kind == &"drone" and a.job != &"idle" and a.job != &"eat":
+				if a.kind == &"drone" and not [&"idle", &"eat", &"fly"].has(a.job):
 					problems.append("minute %d: a drone doing %s" % [i / MINUTE, a.job])
 	assert_eq(most, 3, "three drones and no more")
 	assert_gt(f.colony.grown, 3, "the rest became workers")
-	assert_eq(problems, [] as Array[String], "drones only eat and idle")
+	assert_eq(problems, [] as Array[String], "drones only eat, fly and idle")
 
 
 func test_no_drones_under_30_workers() -> void:

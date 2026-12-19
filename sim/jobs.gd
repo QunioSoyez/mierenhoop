@@ -7,7 +7,9 @@ extends RefCounted
 ## over. With nothing to do, it wanders. No drawing, no clock.
 ##
 ## Pools and their limits: "soil" (dig + refill) = Farm.max_diggers(); the
-## others are set by Farm. Drones only take kinds marked for_drones.
+## others are set by Farm. Drones only take kinds marked for_drones (eating,
+## flying); a flying drone moves at fly_speed and is checked each step for a
+## meal coming due (JobFly.check).
 
 ## The farm, held weakly: the farm owns its Jobs, so a strong reference back
 ## would keep both alive forever (RefCounted can't break loops).
@@ -64,7 +66,11 @@ func update(a: Ant) -> void:
 		a.wait -= Farm.STEP_SECONDS
 		return
 	if a.is_walking():
-		if a.move(a.speed * farm.walk_factor() * Farm.STEP_SECONDS):
+		var speed := a.speed
+		if a.flying:
+			(_by_name[&"fly"] as JobFly).check(a)
+			speed = farm.tuning.fly_speed
+		if a.move(speed * farm.walk_factor() * Farm.STEP_SECONDS):
 			arrived(a)
 		return
 	var k: JobKind = _by_name.get(a.job)
@@ -73,7 +79,7 @@ func update(a: Ant) -> void:
 	elif a.kind == &"queen":
 		farm.queen_next(a)
 	elif not choose(a):
-		farm.wander(a, farm.random_spot())
+		farm.wander(a, farm.idle_spot(a))
 
 
 ## The ant reached the end of a route.
