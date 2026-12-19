@@ -170,16 +170,21 @@ func test_chamber_diggers_never_share_a_cell() -> void:
 	var dig: JobDig = f.jobs.kind_named(&"dig")
 	var problems: Array[String] = []
 	var most := 0
+	var most_lead := 0
 	var done := false
 	for i in 4 * 36000:
 		f.step()
 		for id in dig.digger_of:
 			var diggers: Array = dig.digger_of[id]
-			var limit := 1 if f.tunnels.kind_of(id) == &"tunnel" else 3
+			var limit := 3
+			if f.tunnels.kind_of(id) == &"tunnel":
+				limit = 2 if f._leads.has(id) else 1
 			if diggers.size() > limit:
 				problems.append("step %d: %d diggers in %s %d" % [i, diggers.size(), f.tunnels.kind_of(id), id])
-			if limit > 1:
+			if limit == 3:
 				most = maxi(most, diggers.size())
+			elif limit == 2:
+				most_lead = maxi(most_lead, diggers.size())
 			var seen := {}
 			for a: Ant in diggers:
 				for c in a.bite:
@@ -199,3 +204,4 @@ func test_chamber_diggers_never_share_a_cell() -> void:
 	assert_eq(problems, [] as Array[String])
 	assert_true(done, "the start chambers were dug within 4 hours")
 	assert_eq(most, 3, "a chamber had 3 diggers at once")
+	assert_eq(most_lead, 2, "a tunnel leading to a chamber had 2 diggers at once")

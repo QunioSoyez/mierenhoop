@@ -10,7 +10,8 @@ extends RefCounted
 ## until they fit), and tunnels are dug alongside until open space reaches
 ## open_target(). The start chambers are dug even past the target. A half-dug
 ## tunnel waits and is finished before new ones are planned. A tunnel has one
-## digger, a chamber up to chamber_diggers (each with its own bite). The ants' side (walking, biting, dropping, refilling) is in
+## digger (lead_diggers if it leads to a chamber), a chamber up to
+## chamber_diggers (each with its own bite). The ants' side (walking, biting, dropping, refilling) is in
 ## JobDig and JobRefill, run by Jobs. A digger walks to the dig face, bites out up to 4 cells, carries
 ## them up and drops them beside the nearest open entrance. Every 4 dropped
 ## cells make one pellet on the mound, so
@@ -41,6 +42,16 @@ const MAX_GAP_SECONDS := 1.0
 const PILE_GAP := 12
 ## If no new tunnel fits, don't try planning again for this many steps.
 const PLAN_RETRY_STEPS := 600
+## An extra chamber (food 2-3, brood 2) that doesn't fit is tried again every
+## EXTRA_RETRY_STEPS (10 min). After EXTRA_LOOSE_AFTER failures it may also
+## branch from tunnels with 2 undug tunnels on the way, after twice that from
+## any tunnel (_plan_extra). Past that the wait doubles each time, up to
+## EXTRA_RETRY_MAX x 10 min (2 hours), and starts over when a refill frees
+## room. One try runs up to 4 grid searches of up to about 0.3 s each, too
+## slow to repeat often once a farm really has no room.
+const EXTRA_RETRY_STEPS := 6000
+const EXTRA_LOOSE_AFTER := 3
+const EXTRA_RETRY_MAX := 12
 const MINUTE_STEPS := 600
 
 var tuning: TuningValues
@@ -72,6 +83,8 @@ var _work: Array[int] = []  # sections still to dig, oldest first
 var _start: Array[int] = []  # start-chamber sections (and their connectors)
 var _pending: Array[StringName] = []  # start chambers still to plan
 var _plan_wait := 0  # step before which plan_tunnel isn't tried again
+var _extra_wait := 0  # step before which an extra chamber isn't tried again
+var _extra_fails := 0  # extra-chamber plans failed in a row
 var _refill_due := -1  # step a refill is due, or -1 until open space is near target
 ## A refill given up for lack of pellets: the next refill finishes it first.
 var _half_filled := -1
@@ -370,8 +383,7 @@ func may_dig(id: int) -> bool:
 ## The first section a free worker can start digging, planning more if
 ## needed. `busy` maps each section that has diggers to the list of them
 ## (JobDig.digger_of). A section has room while it has fewer than its limit
-## (1 for a tunnel, chamber_diggers for a chamber) and a bite nobody has
-## reserved. -1 if none.
+## (diggers_for) and a bite nobody has reserved. -1 if none.
 func next_dig_section(busy: Dictionary) -> int:
 	# A section can be opened by its neighbours' digging; then nobody marks it
 	# done, so do it here.
@@ -396,11 +408,7 @@ func next_dig_section(busy: Dictionary) -> int:
 	# while branches wait for their parents to be dug.
 	if _work.size() - _start_left() >= max_diggers():
 		return -1
-	var exclude: Array[int] = []
-	for s in [refill_section, _half_filled]:
-		if s >= 0:
-			exclude.append(s)
-	id = tunnels.plan_tunnel(rng, exclude)
+	id = tunnels.plan_tunnel(rng, _no_branch())
 	if id < 0:
 		_plan_wait = steps + PLAN_RETRY_STEPS
 		return -1
@@ -408,9 +416,12 @@ func next_dig_section(busy: Dictionary) -> int:
 	return id if not tunnels.next_cells(id).is_empty() else -1
 
 
-## Most diggers section `id` may have at once.
+## Most diggers section `id` may have at once: chamber_diggers for a chamber,
+## lead_diggers for a tunnel leading to a chamber still to dig (_leads), else 1.
 func diggers_for(id: int) -> int:
-	return 1 if tunnels.kind_of(id) == &"tunnel" else tuning.chamber_diggers
+	if tunnels.kind_of(id) != &"tunnel":
+		return tuning.chamber_diggers
+	return tuning.lead_diggers if _leads.has(id) else 1
 
 
 ## The cells reserved by these diggers' bites.
@@ -442,14 +453,26 @@ func _queen_done() -> bool:
 
 
 ## Plans the start chambers still waiting for room. Returns the connector of
-## one that's ready to dig, or -1. Failures wait PLAN_RETRY_STEPS.
+## one that's ready to dig, or -1. A start chamber that fails waits
+## PLAN_RETRY_STEPS; an extra one waits EXTRA_RETRY_STEPS or longer (without
+## holding up tunnel planning).
 func _plan_pending() -> int:
 	var ready := -1
 	for kind in _pending.duplicate():
+		var extra: bool = not chambers[kind].is_empty()
+		if extra and steps < _extra_wait:
+			continue
 		var id := _plan_start_chamber(kind, tuning.max_connector_points)
 		if id < 0:
-			_plan_wait = steps + PLAN_RETRY_STEPS
+			if extra:
+				_extra_fails += 1
+				var slow := maxi(0, _extra_fails - 2 * EXTRA_LOOSE_AFTER)
+				_extra_wait = steps + EXTRA_RETRY_STEPS * mini(1 << mini(slow, 4), EXTRA_RETRY_MAX)
+			else:
+				_plan_wait = steps + PLAN_RETRY_STEPS
 			continue
+		if extra:
+			_extra_fails = 0
 		_pending.erase(kind)
 		var conn := _connector_of(id)
 		if ready < 0 and not tunnels.next_cells(conn).is_empty():
@@ -485,20 +508,13 @@ func _start_left() -> int:
 
 
 ## Plans a start chamber and queues it and its connector. Returns its id or -1.
-## An extra chamber (food 2-3, brood 2) branches from a tunnel already dug if
-## one fits, so it can be dug at once; otherwise from a tunnel with at most
-## one undug tunnel on its way (that one is dug first, next_dig_section). If
-## neither fits, it waits and is tried again, rather than hanging off a long
-## chain of undug tunnels.
+## An extra chamber (food 2-3, brood 2) uses the grid search (_plan_extra).
 func _plan_start_chamber(kind: StringName, max_connector: int = 0) -> int:
 	var id := -1
 	if chambers[kind].is_empty():
-		id = tunnels.plan_chamber(kind, rng, max_connector)
+		id = tunnels.plan_chamber(kind, rng, max_connector, -1, _no_branch())
 	else:
-		for undug in [0, 1]:
-			id = tunnels.plan_chamber(kind, rng, max_connector, undug)
-			if id >= 0:
-				break
+		id = _plan_extra(kind)
 	if id < 0:
 		return -1
 	var conn := _connector_of(id)
@@ -509,6 +525,38 @@ func _plan_start_chamber(kind: StringName, max_connector: int = 0) -> int:
 	if kind == &"food":
 		colony.add_store(id)
 	return id
+
+
+## Plans an extra chamber with the grid search (Tunnels.plan_chamber_near):
+## from a tunnel already dug if one fits, so it can be dug at once; otherwise
+## from a tunnel with at most one undug tunnel on its way (those are dug
+## first, next_dig_section, with up to lead_diggers each). If neither fits it
+## waits and is tried again; only after EXTRA_LOOSE_AFTER failures may it
+## hang off 2 undug tunnels, and after twice that off any tunnel, so a farm
+## whose dug tunnels have no room left still gets the chamber. Returns its id
+## or -1.
+func _plan_extra(kind: StringName) -> int:
+	var levels := [0, 1]
+	if _extra_fails >= EXTRA_LOOSE_AFTER:
+		levels.append(2)
+	if _extra_fails >= 2 * EXTRA_LOOSE_AFTER:
+		levels.append(-1)
+	for undug in levels:
+		var from := tunnels.chamber_sources(undug, _no_branch())
+		var id := tunnels.plan_chamber_near(kind, rng, tuning.max_connector_points, from)
+		if id >= 0:
+			return id
+	return -1
+
+
+## Sections nothing new may branch from or join into: the tunnel being
+## refilled (or half-filled, waiting to be finished).
+func _no_branch() -> Array[int]:
+	var out: Array[int] = []
+	for s in [refill_section, _half_filled]:
+		if s >= 0:
+			out.append(s)
+	return out
 
 
 ## The tunnel a chamber branches from.
@@ -549,12 +597,32 @@ func _refill_clock() -> void:
 
 
 ## Retires planned tunnels (not start chambers or their connectors) that
-## nobody is digging and that have none of their own cells dug yet.
+## nobody is digging and that have none of their own cells dug yet. Newest
+## first: a section that joins into or branches from another is always newer
+## than it, so each plan is decided after everything linked into it. A plan
+## that a section still active joins into or branches from stays, or that
+## section would be left linked to a filled tunnel.
 func _drop_untouched_plans() -> void:
 	var busy: Dictionary = (jobs.kind_named(&"dig") as JobDig).digger_of
-	for id in _work.duplicate():
-		if not _start.has(id) and not busy.has(id) and tunnels.mark_filled(id):
+	var drop: Array[int] = []
+	for id in _work:
+		if not _start.has(id) and not busy.has(id) and not tunnels.is_started(id):
+			drop.append(id)
+	drop.sort()
+	drop.reverse()
+	for id in drop:
+		if not _linked_into(id) and tunnels.mark_filled(id):
 			_work.erase(id)
+
+
+## True if a section still active joins into `id` or branches from it.
+func _linked_into(id: int) -> bool:
+	for l in tunnels.links():
+		var into: int = l.b if l.kind == &"join" else l.a
+		var from: int = l.a if l.kind == &"join" else l.b
+		if into == id and not tunnels.is_retired(from):
+			return true
+	return false
 
 
 func _refill_interval() -> int:
@@ -588,6 +656,10 @@ func _pick_refill() -> int:
 func refill_ended(section: int, gave_up: bool) -> void:
 	if gave_up:
 		_half_filled = section
+	else:
+		# The refill freed room: a waiting extra chamber may fit now.
+		_extra_fails = 0
+		_extra_wait = 0
 	refill_section = -1
 	_refill_due = steps + _refill_interval()
 

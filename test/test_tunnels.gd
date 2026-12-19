@@ -462,6 +462,75 @@ func test_undug_on_the_way_counts_back_to_the_surface() -> void:
 	fail_test("no branch off an entrance found in 50 seeds")
 
 
+func test_distance_map_is_close_to_the_real_distance() -> void:
+	var t := _plan(31, 6)
+	var ids := t.chamber_sources(-1)
+	var limit := 40
+	var m := t._distance_map(ids, limit)
+	var gw := t.soil.width / 2 + 1
+	var bad := 0
+	for gy in range(0, t.soil.height / 2):
+		for gx in range(0, t.soil.width / 2):
+			var p := Vector2i(gx * 2, gy * 2)
+			var real := 1 << 30
+			for id in ids:
+				for q: Vector2i in t.points_of(id):
+					real = mini(real, _cheb(p, q))
+			var got: int = m[gy * gw + gx]
+			if real <= limit - 2 and absi(got - real) > 2:
+				bad += 1
+			elif real > limit + 2 and got != limit + 2:
+				bad += 1
+	assert_eq(bad, 0, "squares where the map is off by more than 2 cells")
+
+
+func test_chamber_near_keeps_its_connector_short() -> void:
+	var found := 0
+	for s in 30:
+		var t := _plan(950 + s, 5)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		var from := t.chamber_sources(-1)
+		var id := t.plan_chamber_near(&"brood", rng, 25, from)
+		if id < 0:
+			continue
+		found += 1
+		assert_eq(t.kind_of(id), &"brood")
+		var conn := -1
+		for l in t.links():
+			if l.b == id and l.kind == &"branch":
+				conn = l.a
+		assert_true(conn >= 0, "seed %d: the chamber has a connector" % s)
+		assert_lte(t.points_of(conn).size(), 25, "seed %d: connector length" % s)
+		var parent := -1
+		for l in t.links():
+			if l.b == conn and l.kind == &"branch":
+				parent = l.a
+		assert_true(from.has(parent), "seed %d: connector branches from a given tunnel" % s)
+		assert_eq(_check_layout(t), [] as Array[String], "seed %d layout" % s)
+	assert_gte(found, 25, "a spot found on most farms")
+
+
+func test_chamber_near_needs_a_tunnel_to_start_from() -> void:
+	var t := _plan(961, 5)
+	var before := t.section_ids().size()
+	var rng := RandomNumberGenerator.new()
+	var none: Array[int] = []
+	assert_eq(t.plan_chamber_near(&"food", rng, 25, none), -1)
+	assert_eq(t.section_ids().size(), before, "nothing planned")
+
+
+func test_failed_chamber_near_changes_nothing() -> void:
+	var t := _plan(962, 5)
+	var before := t.section_ids().size()
+	var links := t.links().size()
+	var rng := RandomNumberGenerator.new()
+	# 8 points can't get past the 6-cell gap and down into a chamber.
+	assert_eq(t.plan_chamber_near(&"food", rng, 8, t.chamber_sources(-1)), -1)
+	assert_eq(t.section_ids().size(), before, "no sections added")
+	assert_eq(t.links().size(), links, "no links added")
+
+
 # --- routes (round 2) --------------------------------------------------------
 
 const SIDES: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]

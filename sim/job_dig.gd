@@ -2,7 +2,8 @@ class_name JobDig
 extends JobKind
 ## Digging (design §5.1): walk to the dig face, bite out up to 4 cells, carry
 ## them up and drop them beside the nearest open entrance, repeat. A tunnel
-## has one digger; a chamber up to chamber_diggers, each with its own bite
+## has one digger (lead_diggers if it leads to a chamber still to dig); a
+## chamber up to chamber_diggers, each with its own bite
 ## (Ant.bite, reserved until dug) so no two take the same cell. Which section
 ## is the colony's choice (Farm.next_dig_section).
 

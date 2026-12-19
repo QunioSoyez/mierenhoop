@@ -254,19 +254,30 @@ func test_no_drones_under_30_workers() -> void:
 
 func test_second_brood_chamber_at_12_young() -> void:
 	var f := _farm(12, 20, 3)
-	var before := f.open_target()
 	f.lay(6)
 	_run(f, 5 * MINUTE)
 	assert_eq(f.chambers[&"brood"].size(), 1, "not yet: under 12 young")
 	f.lay(6)
-	for i in 20 * MINUTE:
+	# Measured (seeds 12-27, Dec 18, 2026): planned 0-57 min after the
+	# second clutch, dug 12-97 min.
+	for i in 60 * MINUTE:
 		f.step()
 		if f.chambers[&"brood"].size() > 1:
 			break
-	assert_eq(f.chambers[&"brood"].size(), 2, "planned once the first holds 12")
+	assert_eq(f.chambers[&"brood"].size(), 2, "planned within an hour once the first holds 12")
 	var second: int = f.chambers[&"brood"][1]
-	assert_eq(f.open_target(), before + f.tunnels.cells_of(second).size(),
-			"the target grew by the new chamber's cells")
+	# A second food chamber may have been planned meanwhile too: the target
+	# counts the cells of every food and brood chamber beyond the first.
+	var t := f.tuning
+	var extra := 0
+	for kind in [&"food", &"brood"]:
+		var ids: Array[int] = f.chambers[kind]
+		for k in range(1, ids.size()):
+			extra += f.tunnels.cells_of(ids[k]).size()
+	assert_gt(extra, f.tunnels.cells_of(second).size() - 1, "the new chamber is counted")
+	assert_eq(f.open_target(), mini(t.open_base + t.open_per_ant * f.ants.size() + extra,
+			int(t.soil_width * t.soil_height * t.open_max_share)),
+			"the target grew by the extra chambers' cells")
 	for i in 2 * HOUR:
 		f.step()
 		if i % (30 * MINUTE) == 0:

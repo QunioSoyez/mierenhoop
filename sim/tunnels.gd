@@ -336,11 +336,20 @@ func _plan_branch(tunnel_ids: Array[int], rng: RandomNumberGenerator,
 ## `max_undug` >= 0, the connector only branches from a tunnel with at most
 ## that many undug tunnels on its way back to the surface, itself included
 ## (undug_on_the_way); 0 = only from tunnels already fully dug, so the chamber
-## can be dug at once. -1 = any tunnel. None allowed = -1. Returns the
-## chamber's id, or -1.
+## can be dug at once. -1 = any tunnel. None allowed = -1. The connector
+## never branches from a section in `exclude` (e.g. the tunnel being
+## refilled). Returns the chamber's id, or -1.
 func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: int = 0,
-		max_undug: int = -1) -> int:
+		max_undug: int = -1, exclude: Array[int] = []) -> int:
 	var from_ids := _tunnel_ids()
+	if not exclude.is_empty() and not from_ids.is_empty():
+		var allowed: Array[int] = []
+		for id in from_ids:
+			if not exclude.has(id):
+				allowed.append(id)
+		if allowed.is_empty():
+			return -1
+		from_ids = allowed
 	if max_undug >= 0:
 		var near: Array[int] = []
 		for id in from_ids:
@@ -368,41 +377,176 @@ func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: i
 			x0 = clampi(np.x + rng.randi_range(-reach, reach) - cw / 2, 2, soil.width - 2 - cw)
 			if kind != &"queen":
 				y0 = clampi(np.y + rng.randi_range(-reach, reach), _sep + 4, soil.height - 2 - ch)
-		var conn_id := _kinds.size()
-		var ch_id := conn_id + 1
-		var ch_pts := _chamber_points(Vector2i(x0, y0))
+		var id := _chamber_at(kind, Vector2i(x0, y0), from_ids, max_connector, rng)
+		if id >= 0:
+			return id
+	return -1
+
+
+## Tunnels a chamber's connector may branch from: not in `exclude`, and with
+## at most `max_undug` undug tunnels on the way to the surface (-1 = any).
+func chamber_sources(max_undug: int, exclude: Array[int] = []) -> Array[int]:
+	var out: Array[int] = []
+	for id in _tunnel_ids():
+		if not exclude.has(id) and (max_undug < 0 or undug_on_the_way(id) <= max_undug):
+			out.append(id)
+	return out
+
+
+## Plans an extra chamber (food or brood) whose connector branches from one of
+## `from_ids` (fully or nearly dug tunnels) within max_connector points. Unlike
+## plan_chamber's random tries, it checks every spot on a grid whose waypoint
+## keeps the gap and is in reach, nearest to those tunnels first (with some
+## jitter, so farms differ), and steers a connector to at most `tries` of the
+## spots that fit, from up to `starts` start points each (_chamber_at).
+## Returns the chamber's id, or -1.
+func plan_chamber_near(kind: StringName, rng: RandomNumberGenerator, max_connector: int,
+		from_ids: Array[int], tries: int = 30, starts: int = 12) -> int:
+	if from_ids.is_empty():
+		return -1
+	var cw := chamber_size.x
+	var ch := chamber_size.y
+	# Points a connector of max_connector points can cover after the drop from
+	# its waypoint into the chamber.
+	var reach := STEP * (max_connector - (_sep + 2) / STEP)
+	var far := _distance_map(from_ids, reach)
+	# Distance to every active section: a quick first check of the gap rule.
+	# The map can be off by up to STEP - 1 cells, so only squares at most
+	# _sep - STEP away are surely too close; the rest get the exact check.
+	var active: Array[int] = []
+	for id in _kinds.size():
+		if not _retired[id]:
+			active.append(id)
+	var crowd := _distance_map(active, _sep)
+	var gw := soil.width / STEP + 1
+	var spots := []  # [score, origin]
+	for y0 in range(_sep + 4, soil.height - 1 - ch, STEP):
+		for x0 in range(2, soil.width - 1 - cw, STEP):
+			var w := Vector2i(x0 + cw / 2 - tunnel_width / 2, y0 - _sep - 2)
+			if w.y < 0:
+				continue
+			var wi := (w.y / STEP) * gw + w.x / STEP
+			var d: int = far[wi]
+			# The waypoint must keep the gap itself, or the connector can't
+			# get out of its parent's way.
+			if d <= reach and crowd[wi] > _sep - STEP \
+					and _check(w, _kinds.size(), _NO_PTS, [], _NO_LINKS) == -1:
+				spots.append([d + rng.randf_range(0.0, 8.0), Vector2i(x0, y0)])
+	spots.sort_custom(func(a, b): return a[0] < b[0])
+	var steered := 0
+	for s in spots:
+		var origin: Vector2i = s[1]
+		var ch_pts := _chamber_points(origin)
 		var fits := true
 		for q in ch_pts:
-			if _check(q, ch_id, _NO_PTS, [], _NO_LINKS) != -1:
+			if crowd[(q.y / STEP) * gw + q.x / STEP] <= _sep - STEP:
 				fits = false
 				break
+		if fits:
+			for q in ch_pts:
+				if _check(q, _kinds.size() + 1, _NO_PTS, [], _NO_LINKS) != -1:
+					fits = false
+					break
 		if not fits:
 			continue
-		# The connector arrives from straight above, through a waypoint.
-		var g := Vector2i(x0 + cw / 2 - tunnel_width / 2, y0 - 2)
-		var w := Vector2i(g.x, y0 - _sep - 2)
-		var extra_pts := []
-		for q in ch_pts:
-			extra_pts.append([ch_id, q])
-		var extra_links: Array[Dictionary] = [{a = conn_id, b = ch_id, at = g, kind = &"branch"}]
-		var start: Vector2i
-		if from_ids.is_empty():
-			# The first connector makes the entrance: keep it in the middle half.
-			start = Vector2i(clampi(w.x + rng.randi_range(-30, 30), soil.width / 4,
-					soil.width * 3 / 4 - tunnel_width), 0)
-		else:
-			var near := _nearest_tunnel_points(w, 5, from_ids)
-			var pick: Array = near[rng.randi_range(0, near.size() - 1)]
-			start = pick[1]
-			extra_links.append({a = pick[0], b = conn_id, at = start, kind = &"branch"})
-		var path := _steer(start, conn_id, [w, g], extra_pts, extra_links, rng)
-		if path.is_empty() or (max_connector > 0 and path.size() > max_connector):
-			continue
-		_commit(&"tunnel", path, _block_cells(path))
-		_commit(kind, ch_pts, _chamber_cells(Vector2i(x0, y0), g))
-		_links.append_array(extra_links)
-		return ch_id
+		var id := _chamber_at(kind, origin, from_ids, max_connector, rng, starts)
+		if id >= 0:
+			return id
+		steered += 1
+		if steered >= tries:
+			break
 	return -1
+
+
+## About how far (in cells, Chebyshev) each STEP x STEP square of the soil is
+## from the nearest point of `ids`, up to `limit` (further = limit + STEP).
+## One breadth-first pass, so it stays cheap however many points there are.
+## Index: (y / STEP) * (soil.width / STEP + 1) + x / STEP.
+func _distance_map(ids: Array[int], limit: int) -> PackedInt32Array:
+	var gw := soil.width / STEP + 1
+	var gh := soil.height / STEP + 1
+	var out := PackedInt32Array()
+	out.resize(gw * gh)
+	out.fill(limit + STEP)
+	var queue: Array[int] = []
+	for id in ids:
+		for p: Vector2i in _points[id]:
+			var i := (p.y / STEP) * gw + p.x / STEP
+			if out[i] != 0:
+				out[i] = 0
+				queue.append(i)
+	var head := 0
+	while head < queue.size():
+		var i: int = queue[head]
+		head += 1
+		var nd := out[i] + STEP
+		if nd > limit:
+			continue
+		var x := i % gw
+		var y := i / gw
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				var nx: int = x + dx
+				var ny: int = y + dy
+				if nx < 0 or ny < 0 or nx >= gw or ny >= gh:
+					continue
+				var j := ny * gw + nx
+				if out[j] > nd:
+					out[j] = nd
+					queue.append(j)
+	return out
+
+
+## Plans chamber `kind` with its top-left block at `origin`, plus a connector
+## that arrives from straight above through a waypoint. It starts from one of
+## the 5 points of `from_ids` nearest the waypoint, picked at random, or with
+## `starts` > 0 from the nearest of that many points that steers through. No
+## `from_ids` = a new entrance. Returns the chamber's id, or -1 if it doesn't
+## fit or the connector can't reach it within max_connector points.
+func _chamber_at(kind: StringName, origin: Vector2i, from_ids: Array[int], max_connector: int,
+		rng: RandomNumberGenerator, starts: int = 0) -> int:
+	var conn_id := _kinds.size()
+	var ch_id := conn_id + 1
+	var ch_pts := _chamber_points(origin)
+	var fits := true
+	for q in ch_pts:
+		if _check(q, ch_id, _NO_PTS, [], _NO_LINKS) != -1:
+			fits = false
+			break
+	if not fits:
+		return -1
+	# The connector arrives from straight above, through a waypoint.
+	var g := Vector2i(origin.x + chamber_size.x / 2 - tunnel_width / 2, origin.y - 2)
+	var w := Vector2i(g.x, origin.y - _sep - 2)
+	var extra_pts := []
+	for q in ch_pts:
+		extra_pts.append([ch_id, q])
+	var own_link := {a = conn_id, b = ch_id, at = g, kind = &"branch"}
+	var extra_links: Array[Dictionary] = [own_link]
+	var path: Array[Vector2i] = []
+	if from_ids.is_empty():
+		# The first connector makes the entrance: keep it in the middle half.
+		var start := Vector2i(clampi(w.x + rng.randi_range(-30, 30), soil.width / 4,
+				soil.width * 3 / 4 - tunnel_width), 0)
+		path = _steer(start, conn_id, [w, g], extra_pts, extra_links, rng)
+	elif starts <= 0:
+		var near := _nearest_tunnel_points(w, 5, from_ids)
+		var pick: Array = near[rng.randi_range(0, near.size() - 1)]
+		extra_links.append({a = pick[0], b = conn_id, at = pick[1], kind = &"branch"})
+		path = _steer(pick[1], conn_id, [w, g], extra_pts, extra_links, rng)
+	else:
+		# Nearest start point first, until one steers through.
+		for pick in _nearest_tunnel_points(w, starts, from_ids):
+			extra_links = [own_link, {a = pick[0], b = conn_id, at = pick[1], kind = &"branch"}]
+			path = _steer(pick[1], conn_id, [w, g], extra_pts, extra_links, rng, max_connector)
+			if not path.is_empty() and (max_connector <= 0 or path.size() <= max_connector):
+				break
+	if path.is_empty() or (max_connector > 0 and path.size() > max_connector):
+		return -1
+	_commit(&"tunnel", path, _block_cells(path))
+	_commit(kind, ch_pts, _chamber_cells(origin, g))
+	_links.append_array(extra_links)
+	return ch_id
 
 
 # --- walking ---------------------------------------------------------------
@@ -614,9 +758,10 @@ func _try_join(me: int, pts: Array[Vector2i], target: int, extra_links: Array[Di
 
 
 ## Steers from start through each waypoint in turn. Returns the points, or []
-## if it gets stuck.
+## if it gets stuck (or, with max_pts > 0, gets longer than max_pts points).
 func _steer(start: Vector2i, me: int, waypoints: Array, extra_pts: Array,
-		extra_links: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Vector2i]:
+		extra_links: Array[Dictionary], rng: RandomNumberGenerator,
+		max_pts: int = 0) -> Array[Vector2i]:
 	var none: Array[Vector2i] = []
 	if _check(start, me, _NO_PTS, extra_pts, extra_links) != -1:
 		return none
@@ -625,7 +770,7 @@ func _steer(start: Vector2i, me: int, waypoints: Array, extra_pts: Array,
 		var guard := 0
 		while pts[-1] != wp:
 			guard += 1
-			if guard > 150:
+			if guard > 150 or (max_pts > 0 and pts.size() >= max_pts):
 				return none
 			var cur: Vector2i = pts[-1]
 			var cands := []

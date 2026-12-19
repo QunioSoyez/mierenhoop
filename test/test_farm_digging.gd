@@ -392,3 +392,39 @@ func test_advance_step_limit_drops_the_rest() -> void:
 	assert_almost_eq(f.step_fraction(), 0.5, 1e-6)
 	assert_eq(f.advance(1.0, 1, 0), 0, "a limit of 0 runs nothing")
 	assert_eq(f.advance(1.0, 1, -1), 10, "-1 = no limit")
+
+
+## Untouched plans are dropped while a refill is stuck (_drop_untouched_plans),
+## but never one that a kept tunnel (being dug) joins into or branches from:
+## that would leave it linked to a filled tunnel.
+func _dropping_keeps(kind: StringName) -> bool:
+	for s in 60:
+		var f := _farm(700 + s)
+		f.dig_start_now()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		for k in 12:
+			var id := f.tunnels.plan_tunnel(rng)
+			if id >= 0:
+				f._work.append(id)
+		for l in f.tunnels.links():
+			if l.kind != kind or not f._work.has(l.a) or not f._work.has(l.b):
+				continue
+			var kept: int = l.a if kind == &"join" else l.b
+			var into: int = l.b if kind == &"join" else l.a
+			if f.tunnels.is_started(into) or f.tunnels.is_started(kept):
+				continue
+			f.soil.dig(f.tunnels._own_cells(kept).slice(0, 4))  # someone started it
+			f._drop_untouched_plans()
+			assert_false(f.tunnels.is_retired(into), "%s target %d kept" % [kind, into])
+			assert_eq(Checks.hanging_off_filled(f), [] as Array[String])
+			return true
+	return false
+
+
+func test_dropped_plans_never_strand_a_join() -> void:
+	assert_true(_dropping_keeps(&"join"), "a join between two plans found")
+
+
+func test_dropped_plans_never_strand_a_branch() -> void:
+	assert_true(_dropping_keeps(&"branch"), "a branch between two plans found")

@@ -154,13 +154,18 @@ func test_queen_is_fed_every_hour() -> void:
 
 func test_workers_eat_about_every_eight_hours() -> void:
 	var f := _farm(7, 6)
+	# Only the start workers: ones grown from young meanwhile have their first
+	# meal a full interval after growing up.
+	var start: Array[Ant] = []
+	for a in f.ants:
+		if a.kind == &"worker":
+			start.append(a)
 	for h in 9:
 		for i in HOUR:
 			f.step()
 		f.feed()
-	for a in f.ants:
-		if a.kind == &"worker":
-			assert_between(a.meals, 1, 2, "worker ate once or twice in 9 hours")
+	for a in start:
+		assert_between(a.meals, 1, 2, "worker ate once or twice in 9 hours")
 
 
 func test_hungry_ants_eat_once_there_is_food() -> void:
@@ -196,6 +201,7 @@ func test_carriers_keep_to_their_limit() -> void:
 	var limit := f.jobs.limit(&"food")
 	assert_eq(limit, 4, "a third of 12 workers")
 	var most := 0
+	var over := 0
 	for i in 2 * HOUR:
 		f.step()
 		var n := 0
@@ -203,7 +209,10 @@ func test_carriers_keep_to_their_limit() -> void:
 			if a.job == &"carry_food":
 				n += 1
 		most = maxi(most, n)
-	assert_true(most <= limit, "most carriers %d" % most)
+		# The colony grows (young), and the limit with it.
+		if n > f.jobs.limit(&"food"):
+			over += 1
+	assert_eq(over, 0, "steps with more carriers than the limit (most %d)" % most)
 	assert_gt(most, 0)
 
 
