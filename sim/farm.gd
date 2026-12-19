@@ -9,8 +9,8 @@ extends RefCounted
 ## one food and one brood chamber are planned (with short connectors, retried
 ## until they fit), and tunnels are dug alongside until open space reaches
 ## open_target(). The start chambers are dug even past the target. A half-dug
-## tunnel waits and is finished before new ones are planned. One digger per
-## section. The ants' side (walking, biting, dropping, refilling) is in
+## tunnel waits and is finished before new ones are planned. A tunnel has one
+## digger, a chamber up to chamber_diggers (each with its own bite). The ants' side (walking, biting, dropping, refilling) is in
 ## JobDig and JobRefill, run by Jobs. A digger walks to the dig face, bites out up to 4 cells, carries
 ## them up and drops them beside the nearest open entrance. Every 4 dropped
 ## cells make one pellet on the mound, so
@@ -368,7 +368,10 @@ func may_dig(id: int) -> bool:
 
 
 ## The first section a free worker can start digging, planning more if
-## needed. `busy` holds the sections that already have a digger. -1 if none.
+## needed. `busy` maps each section that has diggers to the list of them
+## (JobDig.digger_of). A section has room while it has fewer than its limit
+## (1 for a tunnel, chamber_diggers for a chamber) and a bite nobody has
+## reserved. -1 if none.
 func next_dig_section(busy: Dictionary) -> int:
 	# A section can be opened by its neighbours' digging; then nobody marks it
 	# done, so do it here.
@@ -380,8 +383,7 @@ func next_dig_section(busy: Dictionary) -> int:
 	_leads = _leading_to_chambers()
 	for chambers_first in [true, false]:
 		for id in _work:
-			if _leads.has(id) == chambers_first and not busy.has(id) and may_dig(id) \
-					and not tunnels.next_cells(id).is_empty():
+			if _leads.has(id) == chambers_first and may_dig(id) and _dig_room(id, busy):
 				return id
 	if not _queen_done() or steps < _plan_wait:
 		return -1
@@ -404,6 +406,28 @@ func next_dig_section(busy: Dictionary) -> int:
 		return -1
 	_work.append(id)
 	return id if not tunnels.next_cells(id).is_empty() else -1
+
+
+## Most diggers section `id` may have at once.
+func diggers_for(id: int) -> int:
+	return 1 if tunnels.kind_of(id) == &"tunnel" else tuning.chamber_diggers
+
+
+## The cells reserved by these diggers' bites.
+static func bites_of(diggers: Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for a: Ant in diggers:
+		out.append_array(a.bite)
+	return out
+
+
+## True if one more digger can start on `id`: under its limit, with a bite
+## left that the others haven't reserved.
+func _dig_room(id: int, busy: Dictionary) -> bool:
+	var diggers: Array = busy.get(id, [])
+	if diggers.size() >= diggers_for(id):
+		return false
+	return not tunnels.next_cells(id, bites_of(diggers)).is_empty()
 
 
 ## A section is fully dug.
@@ -797,12 +821,17 @@ func _check_brood_chambers() -> void:
 
 # --- tests -----------------------------------------------------------------
 
-## Tests only: digs the start chambers (queen, food, brood) and their
-## connectors at once, heaping the soil beside the entrance as pellets, so
-## colony tests don't spend hours digging first.
+## Tests only: digs the start chambers (queen, food, brood), their
+## connectors and any planned tunnels they hang from at once, heaping the soil
+## beside the entrance as pellets, so colony tests don't spend hours digging
+## first.
 func dig_start_now() -> void:
 	for attempt in 30:
-		for id in _start.duplicate():
+		var ids: Array = _start.duplicate()
+		for id in _leading_to_chambers():
+			if not ids.has(id):
+				ids.append(id)
+		for id in ids:
 			if tunnels.remaining(id) > 0:
 				loose_cells += soil.dig(tunnels.cells_of(id))
 				while loose_cells >= 4:

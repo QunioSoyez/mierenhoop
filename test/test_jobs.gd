@@ -160,3 +160,42 @@ func test_a_dropped_farm_is_freed() -> void:
 	var w: WeakRef = weakref(f)
 	f = null
 	assert_null(w.get_ref(), "the farm was freed")
+
+
+## Up to 3 diggers share a chamber (plan Phase 2 round 3), each with its own
+## bite; a tunnel keeps one. Checked every step while the start chambers are
+## dug the slow way.
+func test_chamber_diggers_never_share_a_cell() -> void:
+	var f := _farm(20)  # up to 6 diggers
+	var dig: JobDig = f.jobs.kind_named(&"dig")
+	var problems: Array[String] = []
+	var most := 0
+	var done := false
+	for i in 4 * 36000:
+		f.step()
+		for id in dig.digger_of:
+			var diggers: Array = dig.digger_of[id]
+			var limit := 1 if f.tunnels.kind_of(id) == &"tunnel" else 3
+			if diggers.size() > limit:
+				problems.append("step %d: %d diggers in %s %d" % [i, diggers.size(), f.tunnels.kind_of(id), id])
+			if limit > 1:
+				most = maxi(most, diggers.size())
+			var seen := {}
+			for a: Ant in diggers:
+				for c in a.bite:
+					if seen.has(c):
+						problems.append("step %d: two diggers bite %s in %d" % [i, c, id])
+					seen[c] = true
+		if problems.size() > 5:
+			break
+		if i % 600 == 0:
+			done = true
+			for kind in [&"queen", &"food", &"brood"]:
+				for id in f.chambers[kind]:
+					if f.tunnels.remaining(id) > 0:
+						done = false
+			if done and f.chambers[&"brood"].size() > 0:
+				break
+	assert_eq(problems, [] as Array[String])
+	assert_true(done, "the start chambers were dug within 4 hours")
+	assert_eq(most, 3, "a chamber had 3 diggers at once")

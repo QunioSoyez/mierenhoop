@@ -1,11 +1,12 @@
 class_name JobDig
 extends JobKind
 ## Digging (design §5.1): walk to the dig face, bite out up to 4 cells, carry
-## them up and drop them beside the nearest open entrance, repeat. One digger
-## per section. Which section is the colony's choice (Farm.next_dig_section).
-## Moved from farm.gd without changes (plan Phase 2 round 1).
+## them up and drop them beside the nearest open entrance, repeat. A tunnel
+## has one digger; a chamber up to chamber_diggers, each with its own bite
+## (Ant.bite, reserved until dug) so no two take the same cell. Which section
+## is the colony's choice (Farm.next_dig_section).
 
-## section -> Ant digging it
+## section -> Array of the ants digging it (no entry when nobody is)
 var digger_of := {}
 
 
@@ -23,12 +24,17 @@ func find(_a: Ant) -> Variant:
 func start(a: Ant, task: Variant) -> void:
 	var id: int = task
 	a.section = id
-	digger_of[id] = a
+	if not digger_of.has(id):
+		digger_of[id] = []
+	digger_of[id].append(a)
 	_go_to_face(a)
 
 
 func release(a: Ant) -> void:
-	digger_of.erase(a.section)
+	var list: Array = digger_of.get(a.section, [])
+	list.erase(a)
+	if list.is_empty():
+		digger_of.erase(a.section)
 
 
 func arrived(a: Ant) -> void:
@@ -61,7 +67,8 @@ func _go_to_face(a: Ant) -> void:
 	if not farm.may_dig(id):
 		jobs.drop(a)
 		return
-	var bite := farm.tunnels.next_cells(id)
+	a.bite = []
+	var bite := farm.tunnels.next_cells(id, Farm.bites_of(digger_of.get(id, [])))
 	if bite.is_empty():
 		jobs.drop(a)
 		return

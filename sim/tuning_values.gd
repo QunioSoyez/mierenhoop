@@ -13,7 +13,7 @@ const KEYS := {
 		"join_chance", "wall_cost", "max_connector_points"],
 	colony = ["start_workers", "start_piles"],
 	digging = ["open_base", "open_per_ant", "open_max_share", "digger_share",
-		"dig_seconds", "pellet_seconds", "drop_min_cells", "drop_max_cells"],
+		"chamber_diggers", "dig_seconds", "pellet_seconds", "drop_min_cells", "drop_max_cells"],
 	refilling = ["fill_seconds", "refill_minutes", "refill_jitter", "refill_at_share",
 		"use_half_life_minutes"],
 	food = ["pile_crumbs", "max_piles", "pile_scraps", "chamber_crumbs",
@@ -61,6 +61,7 @@ var open_per_ant := 80
 var open_max_share := 0.25
 ## At most this share of the workers dig or refill at once (never under 1).
 var digger_share := 1.0 / 3.0
+var chamber_diggers := 3  # diggers one chamber may have at once (a tunnel has 1)
 var dig_seconds := 2.0  # to bite out one pellet's worth
 var pellet_seconds := 1.0  # to drop or pick up a pellet
 ## Pellets land this many cells beyond either side of the entrance.
