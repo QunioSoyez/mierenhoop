@@ -64,7 +64,7 @@ func update(a: Ant) -> void:
 		a.wait -= Farm.STEP_SECONDS
 		return
 	if a.is_walking():
-		if a.move(a.speed * Farm.STEP_SECONDS):
+		if a.move(a.speed * farm.walk_factor() * Farm.STEP_SECONDS):
 			arrived(a)
 		return
 	var k: JobKind = _by_name.get(a.job)

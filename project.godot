@@ -12,8 +12,8 @@ config_version=5
 
 config/name="Mierenhoop"
 config/description="A simulated ant farm for the Windows desktop."
-run/main_scene="res://main/main.tscn"
 config/version="0.1.0"
+run/main_scene="res://main/main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Mierenhoop"
 config/features=PackedStringArray("4.6", "GL Compatibility")

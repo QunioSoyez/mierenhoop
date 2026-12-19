@@ -25,6 +25,7 @@ const KEYS := {
 	jobs = ["food_share", "waste_carriers", "skip_chance", "nurse_share"],
 	aging = ["worker_hours", "drone_hours", "life_jitter", "start_age_max", "keep_workers",
 		"clean_at"],
+	trouble = ["dirty_at", "hungry_hours", "trouble_speed", "trouble_aging"],
 }
 
 # [farm]
@@ -130,6 +131,15 @@ var keep_workers := 5
 ## The Clean button lights up at this many bodies (lying, carried or in the
 ## waste corner).
 var clean_at := 10
+# [trouble] (design §5.6)
+## Dirty at this many bodies (lying, carried or in the waste corner).
+var dirty_at := 15
+## Hungry after this long with no food anywhere (piles, stores, carried crumbs).
+var hungry_hours := 2.0
+## While dirty or hungry (never added up): ants walk at this share of their
+## speed, workers and drones age this many times as fast, the queen doesn't lay.
+var trouble_speed := 0.7
+var trouble_aging := 1.5
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
 ## gives the defaults (with a warning), so the app always starts.

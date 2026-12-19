@@ -45,6 +45,15 @@ extends RefCounted
 ## their own generator (_life_rng, seeded from the farm's seed), so adding
 ## aging didn't change how farms dig, feed and breed. Workers carry bodies and
 ## scraps to the waste corner (JobCarryWaste); clean() removes them all.
+##
+## Trouble (design §5.6): dirty at dirty_at bodies (body_count()), hungry after
+## hungry_hours with no food anywhere (every crumb fed has been eaten, so none
+## is on a pile, in a store or carried). Either one, or both (never added up):
+## every ant walks at trouble_speed (walk_factor()), workers and drones age
+## trouble_aging times as fast, the queen doesn't lay (her clutch clock keeps
+## running, so a due clutch comes as soon as trouble ends). Clean ends dirty
+## and Feed ends hungry at once; the hungry clock starts over each time the
+## food runs out. The effects are fixed at the start of each step.
 
 const STEP_SECONDS := 0.1
 ## A longer gap than this (sleep, a stall) is not caught up (design §7).
@@ -110,6 +119,11 @@ var _unstick := false
 ## Lifespans and start ages only (see the top), so they don't shift the
 ## farm's main random sequence.
 var _life_rng := RandomNumberGenerator.new()
+## Step the food last ran out (no crumb anywhere), or -1 while there's food.
+var _no_food_since := -1
+## Trouble at the start of this step (in_trouble()), so every ant in the step
+## gets the same effect and body_count() isn't counted once per ant.
+var _trouble_now := false
 
 
 func _init(seed_value: int = 1, t: TuningValues = null) -> void:
@@ -156,6 +170,7 @@ func advance(real_seconds: float, speed: int, max_steps: int = -1) -> int:
 
 ## One step: 0.1 s of farm time.
 func step() -> void:
+	_trouble_clock()
 	for a in ants:
 		a.prev_pos = a.pos
 	for a in ants:
@@ -226,6 +241,7 @@ func feed() -> bool:
 		if clear:
 			break
 	colony.add_pile(x, tuning.pile_crumbs)
+	_no_food_since = -1  # ends hungry at once
 	return true
 
 
@@ -907,7 +923,7 @@ func _clutch_steps() -> int:
 
 ## Lays a clutch when one is due and everything's ready (cheap checks first).
 func _lay_clock() -> void:
-	if steps < _next_clutch or room() == 0 or colony.free_food() <= 0:
+	if steps < _next_clutch or room() == 0 or colony.free_food() <= 0 or _trouble_now:
 		return
 	if not _brood_dug() or not queen_home():
 		return
@@ -958,10 +974,11 @@ func _check_brood_chambers() -> void:
 ## too, but never below keep_workers: the rest wait at their limit.
 func _age_ants() -> void:
 	var due: Array[Ant] = []
+	var dt := STEP_SECONDS * (tuning.trouble_aging if _trouble_now else 1.0)
 	for a in ants:
 		if a.lifespan <= 0.0:
 			continue  # the queen
-		a.age += STEP_SECONDS
+		a.age += dt
 		if a.age >= a.lifespan:
 			due.append(a)
 	if due.is_empty():
@@ -1018,6 +1035,40 @@ func clean() -> void:
 	colony.bodies.clear()
 	colony.scraps.clear()
 	colony.waste.clear()
+
+
+# --- trouble ---------------------------------------------------------------
+
+## Dirty (design §5.6): dirty_at or more bodies, lying, carried or in the
+## waste corner. Only Clean ends it.
+func dirty() -> bool:
+	return body_count() >= tuning.dirty_at
+
+
+## Hungry (design §5.6): hungry_hours with no food anywhere. Feed ends it.
+func hungry() -> bool:
+	if _no_food_since < 0 or colony.fed > colony.eaten:
+		return false
+	return steps - _no_food_since >= roundi(tuning.hungry_hours * 3600.0 / STEP_SECONDS)
+
+
+func in_trouble() -> bool:
+	return hungry() or dirty()
+
+
+## Share of its speed every ant walks at this step.
+func walk_factor() -> float:
+	return tuning.trouble_speed if _trouble_now else 1.0
+
+
+## Start of each step: start the hungry clock when the food has run out (every
+## crumb fed is eaten), stop it while there's any, and fix this step's trouble.
+func _trouble_clock() -> void:
+	if colony.fed > colony.eaten:
+		_no_food_since = -1
+	elif _no_food_since < 0:
+		_no_food_since = steps
+	_trouble_now = in_trouble()
 
 
 # --- tests -----------------------------------------------------------------
