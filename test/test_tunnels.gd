@@ -442,6 +442,26 @@ func test_reserved_cells_are_never_bitten_again() -> void:
 	assert_eq(t.soil.open_count(), open, "reserving digs nothing")
 
 
+func test_undug_on_the_way_counts_back_to_the_surface() -> void:
+	for s in 50:
+		var t := _plan(900 + s, 4)
+		for link in t.links():
+			if link.kind != &"branch" or t.kind_of(link.a) != &"tunnel":
+				continue
+			var child: int = link.b
+			var parent: int = link.a
+			if t.undug_on_the_way(parent) != 1:
+				continue  # want a parent that starts at the surface
+			assert_eq(t.undug_on_the_way(child), 2, "branch and its parent")
+			t.soil.dig(t.cells_of(parent))
+			assert_eq(t.undug_on_the_way(parent), 0)
+			assert_eq(t.undug_on_the_way(child), 1, "only the branch")
+			t.soil.dig(t.cells_of(child))
+			assert_eq(t.undug_on_the_way(child), 0)
+			return
+	fail_test("no branch off an entrance found in 50 seeds")
+
+
 # --- routes (round 2) --------------------------------------------------------
 
 const SIDES: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]

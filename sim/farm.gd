@@ -486,14 +486,19 @@ func _start_left() -> int:
 
 ## Plans a start chamber and queues it and its connector. Returns its id or -1.
 ## An extra chamber (food 2-3, brood 2) branches from a tunnel already dug if
-## one fits, so it can be dug at once; otherwise from any tunnel, and the
-## planned tunnels it hangs from are dug first (next_dig_section).
+## one fits, so it can be dug at once; otherwise from a tunnel with at most
+## one undug tunnel on its way (that one is dug first, next_dig_section). If
+## neither fits, it waits and is tried again, rather than hanging off a long
+## chain of undug tunnels.
 func _plan_start_chamber(kind: StringName, max_connector: int = 0) -> int:
 	var id := -1
-	if not chambers[kind].is_empty():
-		id = tunnels.plan_chamber(kind, rng, max_connector, true)
-	if id < 0:
+	if chambers[kind].is_empty():
 		id = tunnels.plan_chamber(kind, rng, max_connector)
+	else:
+		for undug in [0, 1]:
+			id = tunnels.plan_chamber(kind, rng, max_connector, undug)
+			if id >= 0:
+				break
 	if id < 0:
 		return -1
 	var conn := _connector_of(id)

@@ -224,6 +224,22 @@ func mark_filled(section: int) -> bool:
 	return true
 
 
+## How many tunnels must still be dug before `section` is fully open: it and
+## each tunnel it branches from, back to the surface, that isn't fully dug.
+func undug_on_the_way(section: int) -> int:
+	var parent := {}
+	for l in _links:
+		if l.kind == &"branch":
+			parent[l.b] = l.a
+	var n := 0
+	var s := section
+	while s >= 0:
+		if remaining(s) > 0:
+			n += 1
+		s = parent.get(s, -1)
+	return n
+
+
 ## True if any of the section's own cells (not shared with another active
 ## section) has been dug.
 func is_started(section: int) -> bool:
@@ -317,18 +333,20 @@ func _plan_branch(tunnel_ids: Array[int], rng: RandomNumberGenerator,
 ## Plans a chamber (&"queen", &"food" or &"brood") plus the tunnel leading to
 ## it. The queen chamber sits about halfway down. If max_connector > 0, spots
 ## whose connector would be longer than that many points are skipped. With
-## `dug_only`, the connector only branches from tunnels already fully dug, so
-## the chamber can be dug at once (none dug = -1). Returns the chamber's id,
-## or -1.
+## `max_undug` >= 0, the connector only branches from a tunnel with at most
+## that many undug tunnels on its way back to the surface, itself included
+## (undug_on_the_way); 0 = only from tunnels already fully dug, so the chamber
+## can be dug at once. -1 = any tunnel. None allowed = -1. Returns the
+## chamber's id, or -1.
 func plan_chamber(kind: StringName, rng: RandomNumberGenerator, max_connector: int = 0,
-		dug_only: bool = false) -> int:
+		max_undug: int = -1) -> int:
 	var from_ids := _tunnel_ids()
-	if dug_only:
-		var dug: Array[int] = []
+	if max_undug >= 0:
+		var near: Array[int] = []
 		for id in from_ids:
-			if remaining(id) == 0:
-				dug.append(id)
-		from_ids = dug
+			if undug_on_the_way(id) <= max_undug:
+				near.append(id)
+		from_ids = near
 		if from_ids.is_empty():
 			return -1
 	var cw := chamber_size.x
