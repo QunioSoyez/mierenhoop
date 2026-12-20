@@ -4,7 +4,9 @@ extends Node2D
 ## 4x by scaling this node. The frame and scenery are gray art tinted with the
 ## frame color (art/SPEC.md §3, §5): child sprites, the sky and scenery behind
 ## what this node draws, the frame in front. Placeholder ants, food, young,
-## bodies and scraps until the rest of Phase 3: simple pixels at true size.
+## bodies until the rest of Phase 3: simple pixels at true size. Soil, tunnel
+## walls, mounds and food follow art/SPEC.md §6; small items are sprites from
+## art/items/items.png.
 ## Soil is an image that only updates the cells Soil.changed reports; mounds
 ## are a second image that only updates columns whose height changed. Ants are
 ## blended from prev_pos to pos by the farm's step fraction, so they move
@@ -23,19 +25,33 @@ const SOIL_AT := Vector2i(12, 58)
 const FRAME_ART := preload("res://art/frame/frame.png")
 const SCENERY_ART := preload("res://art/frame/scenery.png")
 const SKY := Color("bfe3f2")
+const ITEMS_ART := preload("res://art/items/items.png")
+## Frames in items.png (4x4 each), and each item's drawn size: it's drawn with
+## its bottom row on the cell it lies in, centred on it (SPEC §6).
+const ITEM_FRAME := 4
+const ITEM := {&"pellet": [0, Vector2i(2, 2)], &"crumb": [1, Vector2i(1, 1)],
+		&"scrap": [2, Vector2i(1, 1)], &"egg": [3, Vector2i(2, 1)],
+		&"larva": [4, Vector2i(3, 2)], &"larva_fed": [5, Vector2i(3, 2)]}
 const SOIL := [Color("d9b77c"), Color("d4b075"), Color("dfbf86"), Color("cfaa6e")]
+const SPECK := Color("b08a55")
 const OPEN := [Color("6b4a2b"), Color("664628")]
-const MOUND := [Color("c9a066"), Color("c39a60"), Color("cea76d")]
+const WALL := Color("57391f")  # tunnel cells next to soil
+## Per 100 sand cells: dark specks anywhere, and crumbly ones beside a tunnel.
+const SPECKS := 4
+const RAGGED := 45
+const MOUND := [Color("c9a066"), Color("c39a60")]
+const MOUND_TOP := Color("cea76d")  # top grain of each column
+const SIDES: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
 const WORKER := Color("7a3018")
 const QUEEN := Color("4a1c0e")
 const DRONE := Color("3a1a10")
 const WING := Color("d8d8d8")
-const PELLET := Color("e6c690")
+const PELLET := Color("cea76d")
 const CRUMB := Color("f0d060")
+const CRUMB_SH := Color("c8a040")
 const SCRAP := Color("5c5a2a")
 const EGG := Color("ffffff")
 const LARVA := Color("f2e6c4")
-const LARVA_FED := Color("8a5a30")  # the dot a fed larva gets
 const BODY := Color("8c8c8c")
 const WASTE := Color(0.25, 0.2, 0.1, 0.25)  # strip over the waste corner
 const TROUBLE_SKY := Color("a7b0b4")
@@ -148,15 +164,48 @@ func _process(_delta: float) -> void:
 
 
 func _on_soil_changed(cells: Array[Vector2i]) -> void:
+	# A cell's look depends on its neighbours (walls), so repaint those too.
+	var todo := {}
 	for c in cells:
-		_paint_cell(c)
+		todo[c] = true
+		for d in SIDES:
+			todo[c + d] = true
+	var w := farm.soil.width
+	var h := farm.soil.height
+	for c: Vector2i in todo:
+		if c.x >= 0 and c.y >= 0 and c.x < w and c.y < h:
+			_paint_cell(c)
 	_soil_dirty = true
 
 
-## A fixed shade per cell, so the grain doesn't flicker when cells change.
+## SPEC §6, by a fixed pattern per cell so the grain never flickers: sand with
+## a few dark specks; tunnel cells next to soil in the darker wall color; some
+## sand cells beside a tunnel crumbly (the speck color), so walls look ragged.
+## Only the look: the sim's cells don't change.
 func _paint_cell(c: Vector2i) -> void:
-	var pal: Array = OPEN if farm.soil.is_open(c) else SOIL
-	_soil_img.set_pixelv(c, pal[_grain(c.x, c.y) % pal.size()])
+	var h := _grain(c.x, c.y)
+	var col: Color
+	if farm.soil.is_open(c):
+		col = WALL if _touches(c, false) else OPEN[h % OPEN.size()]
+	elif _touches(c, true) and (h >> 3) % 100 < RAGGED:
+		col = SPECK
+	elif h % 100 < SPECKS:
+		col = SPECK
+	else:
+		col = SOIL[(h >> 7) % SOIL.size()]
+	_soil_img.set_pixelv(c, col)
+
+
+## True if a side neighbour of c inside the grid is open (want_open) or soil.
+func _touches(c: Vector2i, want_open: bool) -> bool:
+	var s := farm.soil
+	for d in SIDES:
+		var n := c + d
+		if n.x < 0 or n.y < 0 or n.x >= s.width or n.y >= s.height:
+			continue
+		if s.is_open(n) == want_open:
+			return true
+	return false
 
 
 func _grain(x: int, y: int) -> int:
@@ -177,7 +226,9 @@ func _update_mounds() -> void:
 		changed = true
 		for k in top:  # k = rows above the soil line, 0 = lowest
 			var col := Color(0, 0, 0, 0)
-			if k < h:
+			if k == h - 1:
+				col = MOUND_TOP
+			elif k < h:
 				col = MOUND[_grain(x, k + 1000) % MOUND.size()]
 			_mound_img.set_pixel(x, top - 1 - k, col)
 	if changed:
@@ -252,11 +303,13 @@ func _draw_food() -> void:
 			continue
 		var floor_cells := _floor_of(id)
 		for i in mini(n, floor_cells.size()):
-			_pixel(Vector2(SOIL_AT) + Vector2(floor_cells[i]), CRUMB)
+			var fc: Vector2i = floor_cells[i]
+			_pixel(Vector2(SOIL_AT) + Vector2(fc), CRUMB_SH if _grain(fc.x, fc.y) % 3 == 0 else CRUMB)
 
 
 ## A heap of `n` crumb pixels centred on column x: rows 11, 9, 7... wide,
-## filled from the bottom, so it shrinks from the top.
+## filled from the bottom, so it shrinks from the top. The right end of each
+## row and a few crumbs on the bottom row are in shadow.
 func _draw_heap(x: int, n: int) -> void:
 	var left := n
 	var row := 0
@@ -265,7 +318,8 @@ func _draw_heap(x: int, n: int) -> void:
 		for dx in range(-half, half + 1):
 			if left <= 0:
 				break
-			_pixel(Vector2(SOIL_AT.x + x + dx, SOIL_AT.y - 1 - row), CRUMB)
+			var shade := dx == half or (row == 0 and _grain(dx, 7) % 3 == 0)
+			_pixel(Vector2(SOIL_AT.x + x + dx, SOIL_AT.y - 1 - row), CRUMB_SH if shade else CRUMB)
 			left -= 1
 		row += 1
 
@@ -299,7 +353,7 @@ func _draw_items() -> void:
 		for it: Colony.Item in list:
 			var at := _lying_at(it.pos)
 			if it.kind == &"scrap":
-				_pixel(at, SCRAP)
+				_item(&"scrap", at)
 			else:
 				var t := farm.tuning
 				var l := t.drone_width if it.of == &"drone" else t.worker_width
@@ -316,10 +370,9 @@ func _draw_young() -> void:
 			continue
 		var at := _lying_at(y.pos)
 		if y.stage == &"egg":
-			_pixel(at, EGG)
+			_item(&"egg", at)
 		else:
-			_pixel(at, LARVA)
-			_pixel(at + Vector2(1, 0), LARVA_FED if y.fed else LARVA)
+			_item(&"larva_fed" if y.fed else &"larva", at)
 
 
 ## Top-left art pixel for something lying at cell-centre position p: on the
@@ -328,6 +381,16 @@ func _lying_at(p: Vector2) -> Vector2:
 	if p.y < 0.0:
 		return Vector2(SOIL_AT.x + floorf(p.x), SOIL_AT.y - 1)
 	return Vector2(SOIL_AT) + p.floor()
+
+
+## Draws a small item from items.png with its bottom row on the art pixel
+## `at`, centred on it.
+func _item(kind: StringName, at: Vector2) -> void:
+	var frame: int = ITEM[kind][0]
+	var size: Vector2i = ITEM[kind][1]
+	var src := Rect2(frame * ITEM_FRAME, 0, size.x, size.y)
+	var dst := Rect2(at - Vector2(floorf(size.x / 2.0), size.y - 1), Vector2(size))
+	draw_texture_rect_region(ITEMS_ART, dst, src)
 
 
 func _pixel(at: Vector2, c: Color) -> void:

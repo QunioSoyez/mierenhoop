@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import build_preview  # noqa: E402
 import make_frame  # noqa: E402
+import make_items  # noqa: E402
 import pixel as px  # noqa: E402
 
 
@@ -25,6 +26,7 @@ def main(root, preview=None):
             fn(os.path.join(root, rel))
             print("wrote", os.path.join(root, rel))
     make_frame.main(root)
+    make_items.main(root)
     if preview:
         build_preview.main(root, preview)
 

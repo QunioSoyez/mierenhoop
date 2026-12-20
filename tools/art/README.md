@@ -6,7 +6,8 @@ Python 3 + Pillow + numpy, as in Duizendpoot. See `art/SPEC.md` for what the art
 | --- | --- |
 | `pixel.py` | Grays, fixed colors, ramps (one formula from a base color), shading helpers |
 | `make_frame.py` | `art/frame/frame.png` (256x176) and `scenery.png` (232x48) in the five grays |
-| `build_preview.py` | Review mockups: the whole farm at 2x/3x/4x and every frame color |
+| `make_items.py` | `art/items/items.png`: pellet, crumb, scrap, egg, larva, fed larva (fixed colors, 4x4 frames) |
+| `build_preview.py` | Review mockups: the whole farm at 2x/3x/4x, a soil close-up and every frame color. `soil_color()` mirrors the soil look in `view/farm_view.gd` |
 | `build_art.py` | Writes `art/palette.gpl`, `art/ramps.json` and runs the scripts above |
 
 From the repo root:

@@ -50,32 +50,92 @@ def _sample_open():
     return m
 
 
-def farm_image(frame_ramp, frame_g, scenery_g):
+def soil_color(opn, x, y):
+    """The look rule view/farm_view.gd uses for one soil cell (SPEC §6):
+    sand with a few dark specks; tunnel cells next to soil get the darker
+    wall-edge color; a bit under half of the sand cells beside a tunnel get
+    the darker speck color, so walls look crumbly and ragged. The sim's cells don't change."""
+    h = _grain(x, y)
+
+    def is_open(cx, cy):
+        return 0 <= cx < SOIL_W and 0 <= cy < SOIL_H and opn[cy, cx]
+
+    beside = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    if opn[y, x]:
+        if any(0 <= cx < SOIL_W and 0 <= cy < SOIL_H and not opn[cy, cx] for cx, cy in beside):
+            return px.HEX["wall"]
+        return px.HEX["open_0" if h % 2 else "open_1"]
+    if any(is_open(cx, cy) for cx, cy in beside) and (h >> 3) % 100 < 45:
+        return px.HEX["soil_speck"]
+    if h % 100 < 4:
+        return px.HEX["soil_speck"]
+    return px.HEX["soil_%d" % ((h >> 7) % 4)]
+
+
+def _items():
+    arr = np.array(Image.open(_items.path).convert("RGBA"))
+    return {n: arr[:, i * 4:(i + 1) * 4] for i, n in enumerate(
+        ["pellet", "crumb", "scrap", "egg", "larva", "larva_fed"])}
+
+
+def _put(img, it, x, y):
+    h, w = it.shape[:2]
+    for yy in range(h):
+        for xx in range(w):
+            if it[yy, xx, 3] > 0:
+                img[y + yy, x + xx] = it[yy, xx]
+
+
+def farm_image(frame_ramp, frame_g, scenery_g, items=None):
     img = np.zeros((H, W, 4), dtype=np.uint8)
-    # Sky: lighter near the horizon.
-    for y in range(10, 58):
-        col = px.rgb(px.HEX["sky"])
-        img[y, 12:244] = (*col, 255)
-    # Scenery, tinted with the frame color.
+    img[10:58, 12:244] = (*px.rgb(px.HEX["sky"]), 255)
     sc = px.tint(scenery_g, frame_ramp)
     a = sc[..., 3] > 0
     img[10:58, 12:244][a] = sc[a]
-    # Mounds over the scenery.
-    mounds = [px.rgb(px.HEX[k]) for k in ("mound_0", "mound_1", "mound_2")]
+    # Mounds: the top grain of each column a shade lighter.
     for cx, half, hgt in ((61, 16, 7), (150, 12, 5), (95, 6, 2)):
         for x in range(cx - half, cx + half + 1):
             h = int(round(hgt * (1 - abs(x - cx) / (half + 1))))
             for k in range(h):
-                img[57 - k, 12 + x] = (*mounds[_grain(x, k + 1000) % 3], 255)
-    # Soil.
+                name = "mound_2" if k == h - 1 else ("mound_0", "mound_1")[_grain(x, k + 1000) % 2]
+                img[57 - k, 12 + x] = (*px.rgb(px.HEX[name]), 255)
     opn = _sample_open()
-    soil = [px.rgb(px.HEX[f"soil_{i}"]) for i in range(4)]
-    tun = [px.rgb(px.HEX[k]) for k in ("open_0", "open_1")]
     for y in range(SOIL_H):
         for x in range(SOIL_W):
-            pal = tun if opn[y, x] else soil
-            img[SOIL_AT[1] + y, SOIL_AT[0] + x] = (*pal[_grain(x, y) % len(pal)], 255)
-    # Frame on top.
+            img[SOIL_AT[1] + y, SOIL_AT[0] + x] = (*px.rgb(soil_color(opn, x, y)), 255)
+    if items is not None:
+        sx, sy = SOIL_AT
+        # A food pile on the surface: rows 11, 9, 7... wide, the right end of
+        # each row and a few others in shadow.
+        left, row = 34, 0
+        while left > 0:
+            half = 5 - row
+            for dx in range(-half, half + 1):
+                if left <= 0:
+                    break
+                shade = dx == half or (row == 0 and _grain(dx, 7) % 3 == 0)
+                img[sy - 1 - row, sx + 200 + dx] = (*px.rgb(px.HEX["crumb_sh" if shade else "crumb"]), 255)
+                left -= 1
+            row += 1
+        # Stored crumbs on the food chamber floor.
+        for i, x in enumerate(range(168, 185)):
+            col = None
+            for y in range(SOIL_H - 1, -1, -1):
+                if opn[y, x] and y > 30:
+                    col = y
+                    break
+            if col is not None and i % 5 != 2:
+                img[sy + col, sx + x] = (*px.rgb(px.HEX["crumb_sh" if _grain(x, col) % 3 == 0 else "crumb"]), 255)
+        # Eggs and larvae in the brood chamber, scraps in the waste corner,
+        # a carried pellet near an entrance.
+        for i, x in enumerate((49, 52, 55)):
+            _put(img, items["egg"], sx + x, sy + 70)
+        _put(img, items["larva"], sx + 58, sy + 70)
+        _put(img, items["larva_fed"], sx + 62, sy + 70)
+        _put(img, items["larva"], sx + 51, sy + 68)
+        for x in (220, 223, 227):
+            _put(img, items["scrap"], sx + x, sy - 1)
+        _put(img, items["pellet"], sx + 61, sy + 8)
     fr = px.tint(frame_g, frame_ramp)
     a = fr[..., 3] > 0
     img[a] = fr[a]
@@ -112,10 +172,14 @@ def main(root, out):
     frame_g = _load_shades(os.path.join(root, "art/frame/frame.png"))
     scenery_g = _load_shades(os.path.join(root, "art/frame/scenery.png"))
     ramps = px.all_ramps()["frame"]
-    green = farm_image(ramps["green"], frame_g, scenery_g)
+    _items.path = os.path.join(root, "art/items/items.png")
+    items = _items() if os.path.exists(_items.path) else None
+    green = farm_image(ramps["green"], frame_g, scenery_g, items)
     for k, name in ((2, "small"), (3, "medium"), (4, "large")):
         Image.fromarray(_on_desk(_up(green, k)), "RGBA").save(
             os.path.join(out, f"farm_{name}_{k}x.png"))
+    # Close-up of the soil at Large (4x), where the grain matters most.
+    Image.fromarray(_up(green[58:130, 40:200], 4), "RGBA").save(os.path.join(out, "soil_closeup_4x.png"))
     # Every frame color at 2x, plus the gray original, in a grid.
     tiles = [("gray", px.to_gray_rgba(frame_g))]
     for name, r in ramps.items():
