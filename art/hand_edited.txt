@@ -1,0 +1,4 @@
+# Art files Michael has touched up by hand (art/SPEC.md §7). The scripts in
+# tools\art never overwrite a file listed here. One path per line, from the
+# repo root, e.g.:
+# art/frame/scenery.png

@@ -1,0 +1,34 @@
+GIMP Palette
+Name: Mierenhoop
+Columns: 5
+#
+ 32  32  32	shade_0 (tinted)
+ 80  80  80	shade_1 (tinted)
+128 128 128	shade_2 (tinted)
+176 176 176	shade_3 (tinted)
+224 224 224	shade_4 (tinted)
+217 183 124	soil_0
+212 176 117	soil_1
+223 191 134	soil_2
+207 170 110	soil_3
+176 138  85	soil_speck
+107  74  43	open_0
+102  70  40	open_1
+ 87  57  31	wall
+201 160 102	mound_0
+195 154  96	mound_1
+206 167 109	mound_2
+191 227 242	sky
+214 238 247	sky_low
+240 208  96	crumb
+200 160  64	crumb_sh
+ 92  90  42	scrap
+255 255 255	egg
+226 220 204	egg_sh
+242 230 196	larva
+216 200 156	larva_sh
+138  90  48	larva_gut
+223 232 239	wing
+180 196 210	wing_edge
+255 216  74	lamp
+255 176  32	lamp_glow

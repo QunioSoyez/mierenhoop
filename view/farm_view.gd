@@ -1,8 +1,10 @@
 class_name FarmView
 extends Node2D
 ## Draws a Farm (design §4) in art pixels: 256x176, shown at exactly 2x, 3x or
-## 4x by scaling this node. Placeholder frame, ants, food, young, bodies and
-## scraps until Phase 3 (plan Phase 2 round 7): simple pixels at true size.
+## 4x by scaling this node. The frame and scenery are gray art tinted with the
+## frame color (art/SPEC.md §3, §5): child sprites, the sky and scenery behind
+## what this node draws, the frame in front. Placeholder ants, food, young,
+## bodies and scraps until the rest of Phase 3: simple pixels at true size.
 ## Soil is an image that only updates the cells Soil.changed reports; mounds
 ## are a second image that only updates columns whose height changed. Ants are
 ## blended from prev_pos to pos by the farm's step fraction, so they move
@@ -18,9 +20,8 @@ const GLASS := Rect2i(12, 10, 232, 144)
 ## Top-left of soil cell (0, 0). Sky and scenery are the 48 rows above it.
 const SOIL_AT := Vector2i(12, 58)
 
-const FRAME := Color("2f8f4e")
-const FRAME_DARK := Color("1f6336")
-const FRAME_LIGHT := Color("5fbf7c")
+const FRAME_ART := preload("res://art/frame/frame.png")
+const SCENERY_ART := preload("res://art/frame/scenery.png")
 const SKY := Color("bfe3f2")
 const SOIL := [Color("d9b77c"), Color("d4b075"), Color("dfbf86"), Color("cfaa6e")]
 const OPEN := [Color("6b4a2b"), Color("664628")]
@@ -54,6 +55,12 @@ var show_plan := false
 var show_jobs := false
 
 var farm: Farm
+## Frame and scenery color: a ramp name in art/ramps.json (Phase 4 menu).
+var frame_color: StringName = &"green"
+var _sky: ColorRect
+var _scenery: Sprite2D
+var _frame: Sprite2D
+var _frame_mat: ShaderMaterial
 var _soil_img: Image
 var _soil_tex: ImageTexture
 var _soil_dirty := false
@@ -66,6 +73,38 @@ var _plan_tex: ImageTexture
 var _plan_frames := 0
 ## Food chamber id -> its floor cells, crumbs fill them in this order.
 var _floors := {}
+
+
+func _ready() -> void:
+	_frame_mat = Shades.material(Shades.ramp(&"frame", frame_color))
+	# Sky and scenery draw before this node (show_behind_parent), in this order.
+	_sky = ColorRect.new()
+	_sky.position = Vector2(GLASS.position)
+	_sky.size = Vector2(GLASS.size)
+	_sky.color = SKY
+	_sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sky.show_behind_parent = true
+	add_child(_sky)
+	_scenery = _art_sprite(SCENERY_ART, Vector2(GLASS.position))
+	_scenery.show_behind_parent = true
+	_frame = _art_sprite(FRAME_ART, Vector2.ZERO)
+
+
+## Picks the frame and scenery color by its ramp name.
+func set_frame_color(name: StringName) -> void:
+	frame_color = name
+	if _frame_mat != null:
+		Shades.set_ramp(_frame_mat, Shades.ramp(&"frame", name))
+
+
+func _art_sprite(tex: Texture2D, at: Vector2) -> Sprite2D:
+	var s := Sprite2D.new()
+	s.texture = tex
+	s.centered = false
+	s.position = at
+	s.material = _frame_mat
+	add_child(s)
+	return s
 
 
 ## Shows `f`. Call again for a new farm.
@@ -99,6 +138,7 @@ func _process(_delta: float) -> void:
 		_soil_tex.update(_soil_img)
 		_soil_dirty = false
 	_update_mounds()
+	_sky.color = SKY.lerp(TROUBLE_SKY, TROUBLE_TINT) if farm.in_trouble() else SKY
 	if show_plan:
 		_plan_frames -= 1
 		if _plan_frames <= 0:
@@ -147,8 +187,6 @@ func _update_mounds() -> void:
 func _draw() -> void:
 	if farm == null:
 		return
-	_draw_frame()
-	draw_rect(Rect2(GLASS), SKY.lerp(TROUBLE_SKY, TROUBLE_TINT) if farm.in_trouble() else SKY)
 	draw_texture(_soil_tex, Vector2(SOIL_AT))
 	draw_texture(_mound_tex, Vector2(SOIL_AT.x, SOIL_AT.y - farm.soil.max_mound))
 	_draw_waste_corner()
@@ -192,16 +230,6 @@ func _draw_job_line(a: Ant, f: float) -> void:
 	var col := JOB_DIG if a.job == &"dig" else JOB_REFILL
 	col.a = 0.7
 	draw_line(from, to, col)
-
-
-func _draw_frame() -> void:
-	# Full width in the middle, narrower at the top and bottom (the notches).
-	draw_rect(Rect2(NOTCH, 0, ART.x - NOTCH * 2, ART.y), FRAME)
-	draw_rect(Rect2(0, NOTCH_H, ART.x, ART.y - NOTCH_H * 2), FRAME)
-	draw_rect(Rect2(NOTCH, 0, ART.x - NOTCH * 2, 1), FRAME_LIGHT)
-	draw_rect(Rect2(0, NOTCH_H, 1, ART.y - NOTCH_H * 2), FRAME_LIGHT)
-	draw_rect(Rect2(NOTCH, ART.y - 1, ART.x - NOTCH * 2, 1), FRAME_DARK)
-	draw_rect(Rect2(ART.x - 1, NOTCH_H, 1, ART.y - NOTCH_H * 2), FRAME_DARK)
 
 
 # --- food, young, bodies -----------------------------------------------------
