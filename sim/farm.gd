@@ -759,6 +759,44 @@ func occupied() -> Array[Vector2i]:
 	return out
 
 
+## True if the rest of `a`'s route (from where it stands) runs through any of
+## `cells`, or a diagonal step on it passes one at a corner.
+func route_crosses(a: Ant, cells: Array[Vector2i]) -> bool:
+	if not a.is_walking():
+		return false
+	var p := Vector2i(floori(a.pos.x), floori(a.pos.y))
+	if cells.has(p):
+		return true
+	for i in range(a.path_i, a.path.size()):
+		var q := Vector2i(floori(a.path[i].x), floori(a.path[i].y))
+		if cells.has(q):
+			return true
+		if q.x != p.x and q.y != p.y and (cells.has(Vector2i(p.x, q.y)) or cells.has(Vector2i(q.x, p.y))):
+			return true
+		p = q
+	return false
+
+
+## The refiller just packed `cells` (plan Phase 2 round 8): every walking ant
+## whose route crosses them gets a new route to the same place. With no way
+## there, an idle ant rests where it is and an ant with a job drops it. Drones
+## in the air need no open cells.
+func reroute_across(cells: Array[Vector2i]) -> void:
+	for a in ants:
+		if a.flying or not route_crosses(a, cells):
+			continue
+		var goal := a.path[a.path.size() - 1]
+		var path := tunnels.route(a.pos, goal)
+		if not path.is_empty():
+			a.walk(path)
+			continue
+		a.walk(PackedVector2Array())
+		if a.job == &"idle":
+			rest(a)
+		else:
+			jobs.drop(a)
+
+
 ## Cells where a body, scrap or young lies (not carried).
 func lying_cells() -> Array[Vector2i]:
 	var out: Array[Vector2i] = []

@@ -96,7 +96,8 @@ func _go_to_fill(a: Ant) -> void:
 
 
 ## Pack the pellet into the bite. Waits while another ant stands in it, or a
-## body, scrap or young lies in it (someone will carry it off).
+## body, scrap or young lies in it (someone will carry it off). Ants whose
+## route crosses the packed cells get a new one (Farm.reroute_across).
 func _fill(a: Ant) -> void:
 	var bite := farm.tunnels.next_fill_cells(farm.refill_section)
 	if bite.is_empty():
@@ -114,7 +115,10 @@ func _fill(a: Ant) -> void:
 			else:
 				a.wait = 1.0
 			return
-	var n := farm.soil.fill(bite.slice(0, a.carrying))
+	var packed := bite.slice(0, a.carrying)
+	var n := farm.soil.fill(packed)
+	# Ants walking across the packed cells go around them (plan Phase 2 round 8).
+	farm.reroute_across(packed)
 	a.carrying -= n
 	farm.loose_cells += a.carrying  # what didn't fit stays on the surface
 	a.carrying = 0

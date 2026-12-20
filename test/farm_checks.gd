@@ -11,7 +11,8 @@ const MINUTE := 600  # steps
 ## - no digger or refiller stays in one spot over 5 minutes
 ## - no idle ant is heading into the tunnel being refilled (cells it shares
 ##   with its parent stay open, so those are fine)
-## and logs when refills start and end. At the end it checks that nothing is
+## Every step it checks that no ant stands in a soil cell (in_soil; each ant
+## reported once). It logs when refills start and end. At the end it checks that nothing is
 ## left hanging off a filled tunnel. Returns {problems, starts, ends}, where
 ## starts are [minute, open, target] and ends are minutes.
 static func run(f: Farm, steps: int) -> Dictionary:
@@ -21,8 +22,14 @@ static func run(f: Farm, steps: int) -> Dictionary:
 	var last_pos := {}  # ant index -> [pos, step it got there]
 	var stuck_seen := {}
 	var refilling := -1
+	var in_soil_seen := {}
 	for i in steps:
 		f.step()
+		for a in f.ants:
+			if not in_soil_seen.has(a) and in_soil(f, a):
+				in_soil_seen[a] = true
+				problems.append("minute %d: %s (%s/%s) walking in soil at %s" %
+						[i / MINUTE, a.kind, a.job, a.stage, a.pos])
 		if i % MINUTE != 0:
 			continue
 		var m := i / MINUTE
@@ -65,6 +72,12 @@ static func run(f: Farm, steps: int) -> Dictionary:
 ## Open cells reachable from the surface, through open cells.
 static func reachable(f: Farm) -> Dictionary:
 	return ColonyWatch.reachable(f)
+
+
+## True if the ant stands in a soil cell (plan Phase 2 round 8). The surface
+## row and the sky (y < 0) are always open; a drone in the air is skipped.
+static func in_soil(f: Farm, a: Ant) -> bool:
+	return ColonyWatch.in_soil(f, a)
 
 
 ## Nothing active may hang off a filled (retired) tunnel: no branch from it,
@@ -116,6 +129,8 @@ static func colony(f: Farm, steps: int, with_care: bool = true) -> ColonyWatch:
 ##   JOB_STUCK_MINUTES, an idle worker or drone not over IDLE_STUCK_MINUTES
 ##   (rests are 30 s at most); the queen is skipped
 ## - every ant underground can reach the surface, and every dug chamber too
+## - every step: no ant stands in a soil cell (drones in the air skipped;
+##   each ant reported once)
 ## - soil, crumbs and young are never lost or made
 ## - with care: no trouble, and from OPEN_FROM_HOUR on, open space within
 ##   OPEN_SHARE of the target at every hourly check. The target moves with
@@ -146,6 +161,7 @@ class ColonyWatch:
 	var _start := 0  # farm step the watch began at
 	var _last := {}  # Ant -> [pos, step it got there]
 	var _stuck_seen := {}  # Ant -> true
+	var _soil_seen := {}  # Ant -> true, once reported walking in soil
 	var _had_workers := false
 	## The target at each of the last OPEN_LAG_HOURS x 60 minutes, oldest first.
 	var _targets: Array[int] = []
@@ -162,6 +178,11 @@ class ColonyWatch:
 		most_size = maxi(most_size, size)
 		if size > f.tuning.max_colony:
 			_problem("colony of %d is over %d" % [size, f.tuning.max_colony])
+		for a in f.ants:
+			if not _soil_seen.has(a) and in_soil(f, a):
+				_soil_seen[a] = true
+				_problem("minute %d: %s (%s/%s) walking in soil at %s" %
+						[(f.steps - _start) / MINUTE, a.kind, a.job, a.stage, a.pos])
 		if (f.steps - _start) % MINUTE == 0:
 			_minute(f)
 
@@ -293,6 +314,14 @@ class ColonyWatch:
 		for a in _last.keys():
 			if not alive.has(a):
 				_last.erase(a)
+
+	## True if the ant stands in a soil cell. The surface row and the sky
+	## (y < 0) are always open; a drone in the air is skipped.
+	static func in_soil(f: Farm, a: Ant) -> bool:
+		if a.flying:
+			return false
+		var c := Vector2i(floori(a.pos.x), floori(a.pos.y))
+		return c.y >= 0 and not f.soil.is_open(c)
 
 	## Open cells reachable from the surface, through open cells.
 	static func reachable(f: Farm) -> Dictionary:
