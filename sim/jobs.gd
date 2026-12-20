@@ -9,7 +9,8 @@ extends RefCounted
 ## Pools and their limits: "soil" (dig + refill) = Farm.max_diggers(); the
 ## others are set by Farm. Drones only take kinds marked for_drones (eating,
 ## flying); a flying drone moves at fly_speed and is checked each step for a
-## meal coming due (JobFly.check).
+## meal coming due (JobFly.check). An ant greeting (Ant.act, started by
+## Farm) stands still with its job paused until the greeting ends.
 
 ## The farm, held weakly: the farm owns its Jobs, so a strong reference back
 ## would keep both alive forever (RefCounted can't break loops).
@@ -62,6 +63,13 @@ func limit(pool: StringName) -> int:
 
 ## One step for one ant.
 func update(a: Ant) -> void:
+	if a.act != &"":
+		var paused := a.act == &"greeting"
+		a.act_steps -= 1
+		if a.act_steps <= 0:
+			a.act = &""
+		if paused:
+			return
 	if a.wait > 0.0:
 		a.wait -= Farm.STEP_SECONDS
 		return

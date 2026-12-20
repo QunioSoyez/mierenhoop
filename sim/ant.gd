@@ -37,6 +37,12 @@ var path := PackedVector2Array()
 var path_i := 0
 ## Seconds left to stand still (resting, digging, dropping).
 var wait := 0.0
+## A small act on top of its job (design §5.4), leaving job and stage alone:
+## &"" (none) or &"greeting" (stands still, its job paused; Farm greets).
+var act: StringName = &""
+var act_steps := 0  # steps left of the act
+## Step before which it doesn't greet anyone (greet_ant_seconds after its last).
+var greet_after := 0
 
 
 func _init(k: StringName, p: Vector2, s: float) -> void:

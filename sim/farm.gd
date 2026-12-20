@@ -61,6 +61,13 @@ extends RefCounted
 ## (drone_rng), so how drones fly doesn't shift the main random sequence; a
 ## farm that never has a drone runs exactly as before. One that dies in the
 ## air falls straight down to the surface.
+##
+## Greeting (design §5.4): two walking ants (workers or drones on the ground,
+## never the queen) meeting head-on within greet_distance roll greet_chance
+## once per meeting. On a hit both stand still for greet_seconds (at most
+## GREET_MAX_SECONDS) with their jobs paused (Ant.act). A pair meets at most
+## once per greet_repeat_seconds, and an ant that greeted doesn't greet anyone
+## for greet_ant_seconds after. The rolls use their own generator (greet_rng).
 
 const STEP_SECONDS := 0.1
 ## A longer gap than this (sleep, a stall) is not caught up (design §7).
@@ -80,6 +87,8 @@ const EXTRA_RETRY_STEPS := 6000
 const EXTRA_LOOSE_AFTER := 3
 const EXTRA_RETRY_MAX := 12
 const MINUTE_STEPS := 600
+## A greeting never blocks a job for longer than this, whatever greet_seconds says.
+const GREET_MAX_SECONDS := 2.0
 
 var tuning: TuningValues
 var soil: Soil
@@ -134,6 +143,12 @@ var _no_food_since := -1
 ## Trouble at the start of this step (in_trouble()), so every ant in the step
 ## gets the same effect and body_count() isn't counted once per ant.
 var _trouble_now := false
+## Greeting rolls (see the top). Phase 4 saving must store this one too.
+var greet_rng := RandomNumberGenerator.new()
+## Pairs [Ant, Ant] that started greeting this step (tests, debug).
+var greeted_now := []
+## [id, id] (sorted instance ids) -> step the pair may meet again.
+var _met := {}
 
 
 func _init(seed_value: int = 1, t: TuningValues = null) -> void:
@@ -141,6 +156,7 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 	rng.seed = seed_value
 	_life_rng.seed = hash([seed_value, "life"])
 	drone_rng.seed = hash([seed_value, "drones"])
+	greet_rng.seed = hash([seed_value, "greet"])
 	soil = Soil.new(tuning.soil_width, tuning.soil_height, tuning.max_mound)
 	tunnels = Tunnels.new(soil, tuning.tunnel_width,
 			Vector2i(tuning.chamber_width, tuning.chamber_height),
@@ -186,6 +202,7 @@ func step() -> void:
 		a.prev_pos = a.pos
 	for a in ants:
 		jobs.update(a)
+	_greet_check()
 	steps += 1
 	_age_ants()
 	_grow_young()
@@ -194,6 +211,9 @@ func step() -> void:
 		tunnels.decay_use(pow(0.5, 1.0 / tuning.use_half_life_minutes))
 		_check_food_chambers()
 		_check_brood_chambers()
+		for key in _met.keys():
+			if _met[key] <= steps:
+				_met.erase(key)
 	_refill_clock()
 
 
@@ -377,6 +397,57 @@ func wander(a: Ant, to: Vector2) -> void:
 		a.walk(path)
 	else:
 		rest(a)
+
+
+## Starts greetings between walking ants meeting head-on (see the top).
+func _greet_check() -> void:
+	greeted_now.clear()
+	if tuning.greet_chance <= 0.0:
+		return
+	var walkers: Array[Ant] = []
+	for a in ants:
+		if a.kind != &"queen" and not a.flying and a.act == &"" \
+				and a.is_walking() and steps >= a.greet_after:
+			walkers.append(a)
+	var reach := tuning.greet_distance * tuning.greet_distance
+	var n := roundi(minf(tuning.greet_seconds, GREET_MAX_SECONDS) / STEP_SECONDS)
+	for i in walkers.size():
+		var a := walkers[i]
+		for j in range(i + 1, walkers.size()):
+			var b := walkers[j]
+			if a.act != &"":
+				break
+			if b.act != &"" or a.pos.distance_squared_to(b.pos) > reach or not _head_on(a, b):
+				continue
+			var key := [a.get_instance_id(), b.get_instance_id()]
+			key.sort()
+			if steps < _met.get(key, 0):
+				continue
+			_met[key] = steps + roundi(tuning.greet_repeat_seconds / STEP_SECONDS)
+			if greet_rng.randf() >= tuning.greet_chance or n <= 0:
+				continue
+			var after := steps + n + roundi(tuning.greet_ant_seconds / STEP_SECONDS)
+			for x: Ant in [a, b]:
+				x.act = &"greeting"
+				x.act_steps = n
+				x.greet_after = after
+			greeted_now.append([a, b])
+
+
+## True if `a` and `b` head roughly opposite ways, each toward the other.
+static func _head_on(a: Ant, b: Ant) -> bool:
+	var da := _heading(a)
+	var db := _heading(b)
+	if da == Vector2.ZERO or db == Vector2.ZERO or da.dot(db) > -0.5:
+		return false
+	var ab := b.pos - a.pos
+	return da.dot(ab) > 0.0 and db.dot(-ab) > 0.0
+
+
+## Direction to the next point on an ant's route (zero if it's on it).
+static func _heading(a: Ant) -> Vector2:
+	var to := a.path[a.path_i] - a.pos
+	return to.normalized() if to.length_squared() > 1e-8 else Vector2.ZERO
 
 
 ## The queen stays on the surface until her chamber is dug, then moves in.

@@ -577,6 +577,9 @@ func _anim_of(a: Ant, m: Dictionary) -> StringName:
 	var holds := a.carrying > 0 or a.load != &""
 	if a.flying and anims.has("fly"):
 		return &"fly"
+	# A small act (Ant.act) wins over walking: a greeting ant still has a route.
+	if a.act == &"greeting" and anims.has("greet"):
+		return &"greet"
 	if a.is_walking():
 		return &"carry" if holds and anims.has("carry") else &"walk"
 	var want := &"idle"
@@ -584,8 +587,6 @@ func _anim_of(a: Ant, m: Dictionary) -> StringName:
 		want = &"dig"
 	elif a.stage in WORK_STAGES:
 		want = &"work"
-	elif a.stage == &"greeting":
-		want = &"greet"
 	elif a.stage == &"cleaning":
 		want = &"clean"
 	elif holds:

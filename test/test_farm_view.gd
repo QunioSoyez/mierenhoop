@@ -21,3 +21,19 @@ func test_ant_frames_are_on_the_sheet() -> void:
 				fail_test("%s %s frame %d not in 0..%d" % [a.kind, anim, fr, count - 1])
 				return
 	pass_test("every frame is on its sheet")
+
+
+func test_a_greeting_ant_shows_greet_even_with_a_route_left() -> void:
+	var farm := Farm.new(5, TuningValues.new())
+	var view := FarmView.new()
+	add_child_autofree(view)
+	view.show_farm(farm)
+	for a in farm.ants:
+		if a.kind == &"worker":
+			a.walk(PackedVector2Array([a.pos + Vector2(5, 0)]))
+			a.act = &"greeting"
+			assert_eq(view._anim_of(a, view._ant_meta[a.kind]), &"greet")
+			a.act = &""
+			assert_eq(view._anim_of(a, view._ant_meta[a.kind]), &"walk")
+			return
+	fail_test("no worker")

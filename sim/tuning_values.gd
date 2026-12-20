@@ -28,6 +28,8 @@ const KEYS := {
 	trouble = ["dirty_at", "hungry_hours", "trouble_speed", "trouble_aging"],
 	drones = ["fly_chance", "fly_speed", "fly_loops_min", "fly_loops_max", "sky_low", "sky_high",
 		"loop_min_width", "loop_max_width", "loop_min_height", "loop_max_height", "sky_margin"],
+	behaviors = ["greet_chance", "greet_seconds", "greet_repeat_seconds", "greet_ant_seconds",
+		"greet_distance"],
 	view = ["turn_seconds", "turn_smooth_seconds"],
 }
 
@@ -157,6 +159,16 @@ var loop_max_width := 60
 var loop_min_height := 6
 var loop_max_height := 20
 var sky_margin := 4  # loops keep this many cells from the side glass
+# [behaviors] small behaviors (design §5.4)
+## Chance two walking ants meeting head-on (within greet_distance cells) stop
+## and touch antennae for greet_seconds (at most Farm.GREET_MAX_SECONDS). One
+## roll per meeting; the same pair not again within greet_repeat_seconds, one
+## ant not again within greet_ant_seconds after its last greeting.
+var greet_chance := 0.3
+var greet_seconds := 1.0
+var greet_repeat_seconds := 30.0
+var greet_ant_seconds := 10.0
+var greet_distance := 7.0
 # [view] (art/SPEC.md §4.2) how ants turn on screen; the sim never reads these
 ## An ant turns to a new facing only after moving that way this long (seconds
 ## of farm time), so stair-step routes and short shuffles don't flicker.
