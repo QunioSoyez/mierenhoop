@@ -57,6 +57,8 @@ def frame(meta, sheets, ant, view, anim, i):
     rows = list(m["anims"])
     if view == "diag" and anim not in m.get("diag", rows):
         view = "side"
+    if view == "diag":
+        rows = m["diag"]
     r = rows.index(anim)
     g, rgba = sheets[(ant, view)]
     sub_g = g[r * n:(r + 1) * n, i * n:(i + 1) * n]
@@ -185,7 +187,8 @@ def directions(meta, sheets, ant, k=12):
     for i, d in enumerate(ORDER):
         x = 10 + i * cell
         img = label(img, d.replace("_", "-"), x, 6)
-        for j, (anim, bg) in enumerate((("walk", "open_0"), ("carry", "soil_0"))):
+        second = "carry" if "carry" in meta[ant]["anims"] else "greet"
+        for j, (anim, bg) in enumerate((("walk", "open_0"), (second, "soil_0"))):
             t = fill(n, n, bg)
             over(t, directed(meta, sheets, ant, anim, 0, d), 0, 0)
             if anim == "carry":
@@ -230,24 +233,25 @@ def animated(meta, sheets, ant, k=10, seconds=3.0):
 
 # --- true-size scene ------------------------------------------------------------
 
-SW, SH = 128, 64
-SURFACE = 14  # first soil row; the sky is above
+SW, SH = 128, 74
+SURFACE = 24  # first soil row; the sky is above
 
 
 def scene_base():
     """Sky, sand and a few tunnels: a horizontal one, a shaft and two slopes."""
     img = fill(SH, SW, "sky")
     img[:SURFACE, :] = (*px.rgb(px.HEX["sky_low"]), 255)
-    img[:SURFACE - 6, :] = (*px.rgb(px.HEX["sky"]), 255)
+    img[:SURFACE - 8, :] = (*px.rgb(px.HEX["sky"]), 255)
     opn = np.zeros((SH, SW), bool)
-    opn[40:44, 6:122] = True           # horizontal tunnel
-    opn[SURFACE:44, 10:14] = True      # shaft from the surface
+    T = SURFACE + 26
+    opn[T:T + 4, 6:122] = True         # horizontal tunnel
+    opn[SURFACE:T + 4, 10:14] = True   # shaft from the surface
     for i in range(26):                # slope down-right from the surface
         opn[SURFACE + i:SURFACE + i + 4, 40 + i:44 + i] = True
     for i in range(26):                # slope down-left
         opn[SURFACE + i:SURFACE + i + 4, 110 - i:114 - i] = True
-    opn[48:57, 64:84] = True           # a chamber below
-    opn[44:48, 70:74] = True
+    opn[T + 8:T + 17, 64:84] = True    # a chamber below
+    opn[T + 4:T + 8, 70:74] = True
     below = opn[SURFACE:, :]
     for y in range(SURFACE, SH):
         for x in range(SW):
@@ -275,7 +279,7 @@ def scene_ants(meta, items):
         ("carry", [(66, s + 25.5), (42, s + 1.5)], 5, "egg"),       # up-left slope
         ("walk", [(112, s + 1.5), (88, s + 25.5)], 5, None),        # down-left slope
         ("carry", [(88, s + 25.5), (112, s + 1.5)], 5, "larva"),    # up-right slope
-        ("walk", [(20, 27.5), (118, 27.5)], 5, None),               # along the tunnel
+        ("carry", [(20, 27.5), (118, 27.5)], 5, "body"),            # a body to the waste corner
         ("carry", [(118, 27.5), (20, 27.5)], 5, "crumb"),
     ]
 
@@ -288,35 +292,74 @@ def facing_of(dx, dy):
     return names[int(((a + 22.5) % 360) // 45)]
 
 
+def _anim_frame(meta, sheets, ant, anim, sec, face, offset=0):
+    count, fps = meta[ant]["anims"][anim]
+    i = 0 if fps == 0 else int(sec * fps + offset) % count
+    return directed(meta, sheets, ant, anim, i, face)
+
+
+def _along(pts, sec, speed, offset=0.0):
+    """Position and facing on a path walked back and forth at `speed`."""
+    segs = list(zip(pts, pts[1:]))
+    lens = [((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 for (x0, y0), (x1, y1) in segs]
+    total = sum(lens)
+    d = (sec * speed + offset) % total
+    for ((x0, y0), (x1, y1)), ln in zip(segs, lens):
+        if d <= ln:
+            t = d / ln
+            return x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, facing_of(x1 - x0, y1 - y0)
+        d -= ln
+    (x0, y0), (x1, y1) = segs[-1]
+    return x1, y1, facing_of(x1 - x0, y1 - y0)
+
+
+def _loop(cx, cy, rx, ry, steps=24):
+    import math
+    return [(cx + rx * math.cos(2 * math.pi * k / steps), cy + ry * math.sin(2 * math.pi * k / steps))
+            for k in range(steps + 1)]
+
+
 def scene_frames(meta, sheets, items, ticks):
     base, _ = scene_base()
     walkers = scene_ants(meta, items)
     m = meta["worker"]
     n = m["frame"]
+    has_q, has_d = "queen" in meta, "drone" in meta
     frames = []
     for t in range(ticks):
         img = base.copy()
         sec = t * TICK_MS / 1000.0
-        # a digger at the tunnel's right end and one at the slope's foot
+        # bodies lying in the waste corner (right end of the surface)
+        if has_d:
+            _place(img, directed(meta, sheets, "worker", "dead", 0, "right"), 116, -0.5, n, m["feet"], "right")
+            dm = meta["drone"]
+            _place(img, directed(meta, sheets, "drone", "dead", 0, "left"), 123, -0.5, dm["frame"], dm["feet"], "left")
         for anim, x, y, face in (("dig", 119, 27.5, "right"), ("work", 76, 40.5, "left"),
                                  ("idle", 30, -0.5, "right"), ("work", 68, 40.5, "right")):
-            count, fps = m["anims"][anim]
-            i = 0 if fps == 0 else int(sec * fps) % count
-            f = directed(meta, sheets, "worker", anim, i, face)
+            f = _anim_frame(meta, sheets, "worker", anim, sec, face)
             _place(img, f, x, y, n, m["feet"], face)
         for k, (anim, pts, speed, item) in enumerate(walkers):
-            (x0, y0), (x1, y1) = pts
-            length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
-            d = (sec * speed + k * 7) % length
-            x = x0 + (x1 - x0) * d / length
-            y = y0 + (y1 - y0) * d / length
-            face = facing_of(x1 - x0, y1 - y0)
-            count, fps = m["anims"][anim]
-            i = int(sec * fps + k) % count
-            f = directed(meta, sheets, "worker", anim, i, face).copy()
-            if item:
+            x, y, face = _along(pts, sec, speed, k * 7)
+            f = _anim_frame(meta, sheets, "worker", anim, sec, face, k).copy()
+            if item == "body" and has_d:
+                body = directed(meta, sheets, "worker", "dead", 0, "right")
+                body = body[np.any(body[..., 3] > 0, axis=1)]
+                f = _with_item(f, body[:, :7], mouth(meta, "worker", face), n)
+            elif item:
                 f = _with_item(f, items[item], mouth(meta, "worker", face), n)
             _place(img, f, x, y, n, m["feet"], face)
+        if has_q:  # the queen pacing slowly in the chamber
+            q = meta["queen"]
+            x, y, face = _along([(70, 40.5), (80, 40.5), (70, 40.5)], sec, 2.5)
+            _place(img, _anim_frame(meta, sheets, "queen", "walk", sec * 0.5, face), x, y,
+                    q["frame"], q["feet"], face)
+        if has_d:  # one drone flying loops in the sky, one walking on the surface
+            d = meta["drone"]
+            x, y, face = _along(_loop(64, -14, 26, 6), sec, 8)
+            fl = "left" if face in ("left", "up_left", "down_left") else "right"
+            _place(img, _anim_frame(meta, sheets, "drone", "fly", sec, fl), x, y, d["frame"], d["feet"], "air")
+            x, y, face = _along([(80, -0.5), (100, -0.5), (80, -0.5)], sec, 5)
+            _place(img, _anim_frame(meta, sheets, "drone", "walk", sec, face), x, y, d["frame"], d["feet"], face)
         frames.append(img)
     return frames
 
@@ -363,7 +406,7 @@ def main(root, out, only=None):
         g = animated(meta, sheets, ant)
         g[0].save(os.path.join(out, f"{ant}_animated.gif"), save_all=True, append_images=g[1:],
                   duration=TICK_MS, loop=0)
-    if "worker" in meta and (only is None or "worker" in only):
+    if only is None or "worker" in only:
         items = items_of(root)
         sf = scene_frames(meta, sheets, items, int(6000 / TICK_MS))
         for k, name in ((2, "small"), (3, "medium"), (4, "large")):
