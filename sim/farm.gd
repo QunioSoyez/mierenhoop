@@ -68,6 +68,8 @@ extends RefCounted
 ## GREET_MAX_SECONDS) with their jobs paused (Ant.act). A pair meets at most
 ## once per greet_repeat_seconds, and an ant that greeted doesn't greet anyone
 ## for greet_ant_seconds after. The rolls use their own generator (greet_rng).
+## A greeting pauses both ants, so a drone walking the surface can change what
+## the workers it meets do: with greeting on, drone_rng isn't fully separate.
 ##
 ## Cleaning (design §5.4): an idle ant (worker, drone or the queen) starting a
 ## rest cleans with clean_chance, for clean_min_seconds to clean_max_seconds,

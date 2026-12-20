@@ -281,6 +281,9 @@ func test_flights_leave_the_main_generator_alone() -> void:
 	for chance in [0.0, 1.0]:
 		var t := TuningValues.new()
 		t.fly_chance = chance
+		# A drone walking the surface greets workers it meets, and a greeting
+		# pauses them, so greeting is off here (step 5a): this is about flights.
+		t.greet_chance = 0.0
 		var f := _farm(15, 8, 1, t)
 		var d := f.add_drone()
 		d.next_meal = 1 << 30  # no meals, so it never touches the main generator

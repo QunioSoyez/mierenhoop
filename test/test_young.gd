@@ -254,6 +254,9 @@ func test_no_drones_under_30_workers() -> void:
 
 func test_second_brood_chamber_at_12_young() -> void:
 	var f := _farm(12, 20, 3)
+	# Her own first clutch waits 5 min, so only these 6 eggs count for "not
+	# yet" (with it, 6 + a clutch of 6 already made 12 on some seeds).
+	f._next_clutch = f.steps + 5 * MINUTE
 	f.lay(6)
 	_run(f, 5 * MINUTE)
 	assert_eq(f.chambers[&"brood"].size(), 1, "not yet: under 12 young")
