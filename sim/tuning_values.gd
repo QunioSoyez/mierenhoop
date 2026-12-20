@@ -29,7 +29,7 @@ const KEYS := {
 	drones = ["fly_chance", "fly_speed", "fly_loops_min", "fly_loops_max", "sky_low", "sky_high",
 		"loop_min_width", "loop_max_width", "loop_min_height", "loop_max_height", "sky_margin"],
 	behaviors = ["greet_chance", "greet_seconds", "greet_repeat_seconds", "greet_ant_seconds",
-		"greet_distance"],
+		"greet_distance", "clean_chance", "clean_min_seconds", "clean_max_seconds"],
 	view = ["turn_seconds", "turn_smooth_seconds"],
 }
 
@@ -169,6 +169,11 @@ var greet_seconds := 1.0
 var greet_repeat_seconds := 30.0
 var greet_ant_seconds := 10.0
 var greet_distance := 7.0
+## Chance an idle ant starting a rest cleans its antennae and legs, for
+## clean_min_seconds to clean_max_seconds (cut to fit inside the rest).
+var clean_chance := 0.25
+var clean_min_seconds := 3.0
+var clean_max_seconds := 6.0
 # [view] (art/SPEC.md §4.2) how ants turn on screen; the sim never reads these
 ## An ant turns to a new facing only after moving that way this long (seconds
 ## of farm time), so stair-step routes and short shuffles don't flicker.

@@ -68,6 +68,11 @@ extends RefCounted
 ## GREET_MAX_SECONDS) with their jobs paused (Ant.act). A pair meets at most
 ## once per greet_repeat_seconds, and an ant that greeted doesn't greet anyone
 ## for greet_ant_seconds after. The rolls use their own generator (greet_rng).
+##
+## Cleaning (design §5.4): an idle ant (worker, drone or the queen) starting a
+## rest cleans with clean_chance, for clean_min_seconds to clean_max_seconds,
+## cut to fit inside the rest. It's look only: it uses its own generator
+## (clean_rng) and changes nothing else, so a farm runs the same without it.
 
 const STEP_SECONDS := 0.1
 ## A longer gap than this (sleep, a stall) is not caught up (design §7).
@@ -145,6 +150,8 @@ var _no_food_since := -1
 var _trouble_now := false
 ## Greeting rolls (see the top). Phase 4 saving must store this one too.
 var greet_rng := RandomNumberGenerator.new()
+## Cleaning rolls (see the top). Look only, so saving needn't keep it exact.
+var clean_rng := RandomNumberGenerator.new()
 ## Pairs [Ant, Ant] that started greeting this step (tests, debug).
 var greeted_now := []
 ## [id, id] (sorted instance ids) -> step the pair may meet again.
@@ -157,6 +164,7 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 	_life_rng.seed = hash([seed_value, "life"])
 	drone_rng.seed = hash([seed_value, "drones"])
 	greet_rng.seed = hash([seed_value, "greet"])
+	clean_rng.seed = hash([seed_value, "clean"])
 	soil = Soil.new(tuning.soil_width, tuning.soil_height, tuning.max_mound)
 	tunnels = Tunnels.new(soil, tuning.tunnel_width,
 			Vector2i(tuning.chamber_width, tuning.chamber_height),
@@ -373,10 +381,27 @@ func lifespan(kind: StringName) -> float:
 	return hours * 3600.0 * _life_rng.randf_range(1.0 - j, 1.0 + j)
 
 
-## Stand still for a random rest time.
+## Stand still for a random rest time. An idle ant may clean during it.
 func rest(a: Ant) -> void:
 	var r := drone_rng if a.kind == &"drone" else rng
 	a.wait = r.randf_range(tuning.rest_min_seconds, tuning.rest_max_seconds)
+	_maybe_clean(a)
+
+
+## Starts cleaning (see the top) on an idle ant that has just started a rest.
+func _maybe_clean(a: Ant) -> void:
+	if a.act == &"cleaning":
+		a.act = &""
+	if a.act != &"" or a.job != &"idle" or tuning.clean_chance <= 0.0:
+		return
+	if clean_rng.randf() >= tuning.clean_chance:
+		return
+	var secs := clean_rng.randf_range(tuning.clean_min_seconds, tuning.clean_max_seconds)
+	# Steps the rest lasts: wait counts down by STEP_SECONDS while above 0.
+	var n := mini(roundi(secs / STEP_SECONDS), floori(a.wait / STEP_SECONDS - 1e-6))
+	if n > 0:
+		a.act = &"cleaning"
+		a.act_steps = n
 
 
 ## Where an ant with nothing to do walks to before resting: a drone to the
@@ -406,7 +431,7 @@ func _greet_check() -> void:
 		return
 	var walkers: Array[Ant] = []
 	for a in ants:
-		if a.kind != &"queen" and not a.flying and a.act == &"" \
+		if a.kind != &"queen" and not a.flying and a.act != &"greeting" \
 				and a.is_walking() and steps >= a.greet_after:
 			walkers.append(a)
 	var reach := tuning.greet_distance * tuning.greet_distance
@@ -415,9 +440,9 @@ func _greet_check() -> void:
 		var a := walkers[i]
 		for j in range(i + 1, walkers.size()):
 			var b := walkers[j]
-			if a.act != &"":
+			if a.act == &"greeting":
 				break
-			if b.act != &"" or a.pos.distance_squared_to(b.pos) > reach or not _head_on(a, b):
+			if b.act == &"greeting" or a.pos.distance_squared_to(b.pos) > reach or not _head_on(a, b):
 				continue
 			var key := [a.get_instance_id(), b.get_instance_id()]
 			key.sort()

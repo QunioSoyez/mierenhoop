@@ -587,7 +587,7 @@ func _anim_of(a: Ant, m: Dictionary) -> StringName:
 		want = &"dig"
 	elif a.stage in WORK_STAGES:
 		want = &"work"
-	elif a.stage == &"cleaning":
+	elif a.act == &"cleaning":
 		want = &"clean"
 	elif holds:
 		want = &"carry"  # standing still with a load: first carry frame

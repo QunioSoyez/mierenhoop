@@ -38,7 +38,8 @@ var path_i := 0
 ## Seconds left to stand still (resting, digging, dropping).
 var wait := 0.0
 ## A small act on top of its job (design §5.4), leaving job and stage alone:
-## &"" (none) or &"greeting" (stands still, its job paused; Farm greets).
+## &"" (none), &"greeting" (stands still, its job paused; Farm greets) or
+## &"cleaning" (during a rest only, look only; Farm.rest).
 var act: StringName = &""
 var act_steps := 0  # steps left of the act
 ## Step before which it doesn't greet anyone (greet_ant_seconds after its last).

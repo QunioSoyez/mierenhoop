@@ -130,7 +130,7 @@ Checked in this order:
 1. A drone in the air (`flying`; stages `climbing`, `looping`, `landing`): **fly**, facing left or right by its movement.
 1a. Greeting (`act` is `greeting`, step 5): **greet**. It comes before walking because a greeting ant still has a route left; its job and `stage` are only paused.
 2. Walking (`is_walking()`): **carry** if it holds anything (`carrying > 0` or `load != ""`), else **walk**.
-3. Standing, by `stage`: `biting`, `filling` → **dig** · `taking`, `picking`, `putting`, `dropping`, `storing`, `feeding`, `eating` → **work** · the clean stage (step 5) → **clean**.
+3. Standing, by `stage`: `biting`, `filling` → **dig** · `taking`, `picking`, `putting`, `dropping`, `storing`, `feeding`, `eating` → **work** · cleaning (`act` is `cleaning`, step 5; only while resting) → **clean**.
 4. Anything else: **idle** (first carry frame if it's holding something).
 
 An animation an ant doesn't have falls back: dig to work, anything else to idle.

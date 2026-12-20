@@ -10,7 +10,8 @@ extends RefCounted
 ## others are set by Farm. Drones only take kinds marked for_drones (eating,
 ## flying); a flying drone moves at fly_speed and is checked each step for a
 ## meal coming due (JobFly.check). An ant greeting (Ant.act, started by
-## Farm) stands still with its job paused until the greeting ends.
+## Farm) stands still with its job paused until the greeting ends; cleaning
+## just counts down alongside the rest it's part of.
 
 ## The farm, held weakly: the farm owns its Jobs, so a strong reference back
 ## would keep both alive forever (RefCounted can't break loops).
