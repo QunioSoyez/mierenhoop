@@ -381,10 +381,14 @@ func lifespan(kind: StringName) -> float:
 	return hours * 3600.0 * _life_rng.randf_range(1.0 - j, 1.0 + j)
 
 
-## Stand still for a random rest time. An idle ant may clean during it.
+## Stand still for a random rest time (the queen's are longer). An idle ant
+## may clean during it.
 func rest(a: Ant) -> void:
-	var r := drone_rng if a.kind == &"drone" else rng
-	a.wait = r.randf_range(tuning.rest_min_seconds, tuning.rest_max_seconds)
+	if a.kind == &"queen":
+		a.wait = rng.randf_range(tuning.queen_rest_min_seconds, tuning.queen_rest_max_seconds)
+	else:
+		var r := drone_rng if a.kind == &"drone" else rng
+		a.wait = r.randf_range(tuning.rest_min_seconds, tuning.rest_max_seconds)
 	_maybe_clean(a)
 
 
@@ -475,14 +479,36 @@ static func _heading(a: Ant) -> Vector2:
 	return to.normalized() if to.length_squared() > 1e-8 else Vector2.ZERO
 
 
-## The queen stays on the surface until her chamber is dug, then moves in.
+## The queen stays on the surface until her chamber is dug, then moves in
+## (to a random spot in it). After each rest (queen_rest_min_seconds to
+## queen_rest_max_seconds) she only shuffles 1 to queen_shuffle_cells cells:
+## within her chamber once she's in it, along the surface before. (She used to
+## walk anywhere in her chamber after every 5-30 s rest, which made her look
+## like she was spinning; decided Dec 19, 2026.)
 func queen_next(a: Ant) -> void:
-	if queen_chamber >= 0 and tunnels.remaining(queen_chamber) == 0:
-		var cells := tunnels.cells_of(queen_chamber)
-		var c: Vector2i = cells[rng.randi_range(0, cells.size() - 1)]
-		wander(a, Vector2(c) + Vector2(0.5, 0.5))
+	var here := Vector2i(floori(a.pos.x), floori(a.pos.y))
+	var n := tuning.queen_shuffle_cells
+	if _queen_done():
+		var home := tunnels.cells_of(queen_chamber)
+		if not home.has(here):
+			var c: Vector2i = home[rng.randi_range(0, home.size() - 1)]
+			wander(a, Vector2(c) + Vector2(0.5, 0.5))
+			return
+		var near: Array[Vector2i] = []
+		for c in home:
+			var d := maxi(absi(c.x - here.x), absi(c.y - here.y))
+			if d >= 1 and d <= n and soil.is_open(c):
+				near.append(c)
+		if near.is_empty():
+			rest(a)
+			return
+		wander(a, Vector2(near[rng.randi_range(0, near.size() - 1)]) + Vector2(0.5, 0.5))
 	else:
-		wander(a, surface_spot())
+		var xs: Array[int] = []
+		for dx in range(-n, n + 1):
+			if dx != 0 and here.x + dx >= 1 and here.x + dx <= soil.width - 2:
+				xs.append(here.x + dx)
+		wander(a, Vector2(xs[rng.randi_range(0, xs.size() - 1)] + 0.5, -0.5))
 
 
 ## A random walkable spot: a dug cell of some active section, or the surface
@@ -624,6 +650,17 @@ func section_done(id: int) -> void:
 	_work.erase(id)
 	if id == queen_chamber:
 		_pending = [&"food", &"brood"]
+		_wake_queen()
+
+
+## Her chamber is dug: a long rest on the surface is cut to a short one, so
+## she moves in soon. A clean during it still ends inside the rest.
+func _wake_queen() -> void:
+	if queen == null or queen.is_walking() or queen.wait <= tuning.rest_max_seconds:
+		return
+	queen.wait = tuning.rest_max_seconds
+	if queen.act == &"cleaning":
+		queen.act_steps = mini(queen.act_steps, floori(queen.wait / STEP_SECONDS - 1e-6))
 
 
 func _queen_done() -> bool:

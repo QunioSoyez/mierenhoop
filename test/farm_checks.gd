@@ -127,7 +127,8 @@ static func colony(f: Farm, steps: int, with_care: bool = true) -> ColonyWatch:
 ##   over max_colony (checked every step) or max_drones
 ## - nobody stuck: an ant with a job doesn't stay in one spot over
 ##   JOB_STUCK_MINUTES, an idle worker or drone not over IDLE_STUCK_MINUTES
-##   (rests are 30 s at most); the queen is skipped
+##   (rests are 30 s at most, greetings 2 s), the queen not over
+##   QUEEN_STILL_MINUTES (her rests are 3 min at most, then she shuffles)
 ## - every ant underground can reach the surface, and every dug chamber too
 ## - every step: no ant stands in a soil cell (drones in the air skipped;
 ##   each ant reported once)
@@ -144,6 +145,7 @@ class ColonyWatch:
 	extends RefCounted
 	const JOB_STUCK_MINUTES := 5
 	const IDLE_STUCK_MINUTES := 10
+	const QUEEN_STILL_MINUTES := 6
 	const OPEN_FROM_HOUR := 6
 	const OPEN_SHARE := 0.15
 	const OPEN_LAG_HOURS := 3
@@ -301,12 +303,12 @@ class ColonyWatch:
 		var alive := {}
 		for a in f.ants:
 			alive[a] = true
-			if a == f.queen:
-				continue
 			if not _last.has(a) or _last[a][0] != a.pos:
 				_last[a] = [a.pos, now]
 				continue
 			var limit := IDLE_STUCK_MINUTES if a.job == &"idle" else JOB_STUCK_MINUTES
+			if a == f.queen:
+				limit = QUEEN_STILL_MINUTES
 			if now - _last[a][1] > limit * MINUTE and not _stuck_seen.has(a):
 				_stuck_seen[a] = true
 				_problem("minute %d: %s (%s/%s) stuck at %s for %d min" %

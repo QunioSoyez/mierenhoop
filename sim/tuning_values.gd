@@ -8,7 +8,8 @@ const KEYS := {
 	farm = ["art_width", "art_height", "scale", "soil_width", "soil_height", "max_mound"],
 	ants = ["worker_width", "worker_height", "queen_width", "queen_height",
 		"drone_width", "drone_height", "worker_speed", "queen_speed",
-		"rest_min_seconds", "rest_max_seconds"],
+		"rest_min_seconds", "rest_max_seconds", "queen_rest_min_seconds",
+		"queen_rest_max_seconds", "queen_shuffle_cells"],
 	tunnels = ["tunnel_width", "chamber_width", "chamber_height", "tunnel_gap",
 		"join_chance", "wall_cost", "max_connector_points"],
 	colony = ["start_workers", "start_piles"],
@@ -51,6 +52,11 @@ var worker_speed := 5.0
 var queen_speed := 2.5
 var rest_min_seconds := 5.0
 var rest_max_seconds := 30.0
+## The queen rests longer, then shuffles 1 to queen_shuffle_cells cells (within
+## her chamber once she's in it).
+var queen_rest_min_seconds := 60.0
+var queen_rest_max_seconds := 180.0
+var queen_shuffle_cells := 3
 # [tunnels] in soil cells
 var tunnel_width := 4
 var chamber_width := 20
