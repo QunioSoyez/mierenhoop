@@ -3,10 +3,10 @@ extends Node2D
 ## Draws a Farm (design §4) in art pixels: 256x176, shown at exactly 2x, 3x or
 ## 4x by scaling this node. The frame and scenery are gray art tinted with the
 ## frame color (art/SPEC.md §3, §5): child sprites, the sky and scenery behind
-## what this node draws, the frame in front. Placeholder ants, food, young,
-## bodies until the rest of Phase 3: simple pixels at true size. Soil, tunnel
-## walls, mounds and food follow art/SPEC.md §6; small items are sprites from
-## art/items/items.png.
+## what this node draws, the frame in front. Ants and bodies are gray sprites
+## from art/ants/ (SPEC §4) drawn on a child layer tinted with the ant color,
+## between this node and the frame. Soil, tunnel walls, mounds and food follow
+## art/SPEC.md §6; small items are sprites from art/items/items.png.
 ## Soil is an image that only updates the cells Soil.changed reports; mounds
 ## are a second image that only updates columns whose height changed. Ants are
 ## blended from prev_pos to pos by the farm's step fraction, so they move
@@ -42,17 +42,33 @@ const RAGGED := 45
 const MOUND := [Color("c9a066"), Color("c39a60")]
 const MOUND_TOP := Color("cea76d")  # top grain of each column
 const SIDES: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
-const WORKER := Color("7a3018")
-const QUEEN := Color("4a1c0e")
-const DRONE := Color("3a1a10")
-const WING := Color("d8d8d8")
-const PELLET := Color("cea76d")
+## Ant sprite sheets (SPEC §4.5): [side, diag] per kind, and their layout.
+const ANT_ART := {
+	&"worker": [preload("res://art/ants/worker_side.png"), preload("res://art/ants/worker_diag.png")],
+	&"queen": [preload("res://art/ants/queen_side.png"), preload("res://art/ants/queen_diag.png")],
+	&"drone": [preload("res://art/ants/drone_side.png"), preload("res://art/ants/drone_diag.png")],
+}
+const ANT_META_PATH := "res://art/ants/ants.json"
+## The 8 facings (index: 0 right, then counter-clockwise on screen: up-right,
+## up, up-left, left, down-left, down, down-right) and how each is drawn from
+## the two views (SPEC §4.2): [diag view, turn in radians, mirrored].
+## Mirroring is applied after the turn, so "diag turned right, mirrored" is a
+## turn left of the mirrored sheet.
+const FACINGS := [
+	[false, 0.0, false], [true, 0.0, false], [false, -PI / 2, false], [true, 0.0, true],
+	[false, 0.0, true], [true, -PI / 2, true], [false, PI / 2, false], [true, PI / 2, false],
+]
+## Stages that show each animation while standing (SPEC §4.4).
+const DIG_STAGES := [&"biting", &"filling"]
+const WORK_STAGES := [&"taking", &"picking", &"putting", &"dropping", &"storing", &"feeding", &"eating"]
+## An ant whose averaged movement is slower than this (cells per second) is
+## standing: it keeps its facing.
+const MOVING := 0.5
 const CRUMB := Color("f0d060")
 const CRUMB_SH := Color("c8a040")
 const SCRAP := Color("5c5a2a")
 const EGG := Color("ffffff")
 const LARVA := Color("f2e6c4")
-const BODY := Color("8c8c8c")
 const WASTE := Color(0.25, 0.2, 0.1, 0.25)  # strip over the waste corner
 const TROUBLE_SKY := Color("a7b0b4")
 const TROUBLE_TINT := 0.5
@@ -83,7 +99,26 @@ var _soil_dirty := false
 var _mound_img: Image
 var _mound_tex: ImageTexture
 var _heights := PackedInt32Array()
-var _facing := {}  # Ant -> Vector2i, kept while the ant stands still
+## Colony color: a ramp name in art/ramps.json (Phase 5 menu).
+var ant_color: StringName = &"reddish_brown"
+var _ant_mat: ShaderMaterial
+var _ant_layer: Node2D
+var _ant_meta := {}  # kind -> its entry in ants.json
+var _looks := {}  # Ant -> AntLook
+var _farm_time := -1.0  # farm seconds at the last ant draw
+var _clock := 0.0  # real seconds, for animations that don't depend on walking
+
+
+## How one ant looks on screen: its facing (steadied) and animation state.
+class AntLook:
+	var face := 0  # index into FACINGS
+	var mirror := false  # last left/right, for side-only animations (fly, dead)
+	var want := -1  # a new facing it's been moving toward
+	var want_t := 0.0  # for this many farm seconds
+	var vel := Vector2.ZERO  # averaged movement, cells per farm second
+	var at := Vector2.INF  # where it was drawn last frame
+	var odo := 0.0  # cells walked, drives walk/carry/fly frames
+	var phase := 0.0  # frame offset, so a crowd doesn't move in step
 var _plan_img: Image
 var _plan_tex: ImageTexture
 var _plan_frames := 0
@@ -93,6 +128,8 @@ var _floors := {}
 
 func _ready() -> void:
 	_frame_mat = Shades.material(Shades.ramp(&"frame", frame_color))
+	_ant_mat = Shades.material(Shades.ramp(&"ants", ant_color))
+	_ant_meta = _load_ant_meta()
 	# Sky and scenery draw before this node (show_behind_parent), in this order.
 	_sky = ColorRect.new()
 	_sky.position = Vector2(GLASS.position)
@@ -103,6 +140,11 @@ func _ready() -> void:
 	add_child(_sky)
 	_scenery = _art_sprite(SCENERY_ART, Vector2(GLASS.position))
 	_scenery.show_behind_parent = true
+	# Ants and bodies: a child drawn after this node and before the frame.
+	_ant_layer = Node2D.new()
+	_ant_layer.material = _ant_mat
+	_ant_layer.draw.connect(_draw_ant_layer)
+	add_child(_ant_layer)
 	_frame = _art_sprite(FRAME_ART, Vector2.ZERO)
 
 
@@ -111,6 +153,24 @@ func set_frame_color(name: StringName) -> void:
 	frame_color = name
 	if _frame_mat != null:
 		Shades.set_ramp(_frame_mat, Shades.ramp(&"frame", name))
+
+
+## Picks the colony's color by its ramp name.
+func set_ant_color(name: StringName) -> void:
+	ant_color = name
+	if _ant_mat != null:
+		Shades.set_ramp(_ant_mat, Shades.ramp(&"ants", name))
+
+
+func _load_ant_meta() -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(ANT_META_PATH))
+	if not parsed is Dictionary:
+		push_error("FarmView: can't read %s" % ANT_META_PATH)
+		return {}
+	var out := {}
+	for kind: String in parsed:
+		out[StringName(kind)] = parsed[kind]
+	return out
 
 
 func _art_sprite(tex: Texture2D, at: Vector2) -> Sprite2D:
@@ -128,7 +188,8 @@ func show_farm(f: Farm) -> void:
 	if farm != null and farm.soil.changed.is_connected(_on_soil_changed):
 		farm.soil.changed.disconnect(_on_soil_changed)
 	farm = f
-	_facing.clear()
+	_looks.clear()
+	_farm_time = -1.0
 	_floors.clear()
 	var s := farm.soil
 	_soil_img = Image.create_empty(s.width, s.height, false, Image.FORMAT_RGBA8)
@@ -147,9 +208,10 @@ func show_farm(f: Farm) -> void:
 	_plan_frames = 0
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if farm == null:
 		return
+	_clock += delta
 	if _soil_dirty:
 		_soil_tex.update(_soil_img)
 		_soil_dirty = false
@@ -161,6 +223,7 @@ func _process(_delta: float) -> void:
 			_plan_frames = PLAN_EVERY
 			_update_plan()
 	queue_redraw()
+	_ant_layer.queue_redraw()
 
 
 func _on_soil_changed(cells: Array[Vector2i]) -> void:
@@ -250,8 +313,7 @@ func _draw() -> void:
 	if show_jobs:
 		for a in farm.ants:
 			_draw_job_line(a, f)
-	for a in farm.ants:
-		_draw_ant(a, f)
+			_draw_job_mark(a, f)
 
 
 ## Soil cells the plan still wants dug, by kind; a retired tunnel's cells gray;
@@ -271,6 +333,14 @@ func _update_plan() -> void:
 			if all or not farm.soil.is_open(c):
 				_plan_img.set_pixelv(c, col)
 	_plan_tex.update(_plan_img)
+
+
+## Debug: a dot over a digger (orange) or refiller (magenta).
+func _draw_job_mark(a: Ant, f: float) -> void:
+	if a.job != &"dig" and a.job != &"refill":
+		return
+	var p := Vector2(SOIL_AT) + a.prev_pos.lerp(a.pos, f)
+	draw_rect(Rect2(p.x - 1, p.y - 7, 2, 2), JOB_DIG if a.job == &"dig" else JOB_REFILL)
 
 
 func _draw_job_line(a: Ant, f: float) -> void:
@@ -347,19 +417,13 @@ func _floor_of(id: int) -> Array[Vector2i]:
 	return cells
 
 
-## Scraps and bodies lying around or in the waste corner.
+## Scraps lying around or in the waste corner. Bodies are drawn on the ant
+## layer (_draw_bodies), since they use the tinted dead sprite.
 func _draw_items() -> void:
 	for list in [farm.colony.scraps, farm.colony.bodies, farm.colony.waste]:
 		for it: Colony.Item in list:
-			var at := _lying_at(it.pos)
 			if it.kind == &"scrap":
-				_item(&"scrap", at)
-			else:
-				var t := farm.tuning
-				var l := t.drone_width if it.of == &"drone" else t.worker_width
-				var h := t.drone_height if it.of == &"drone" else t.worker_height
-				# Flat on its side: a little lower than a standing ant.
-				draw_rect(Rect2(at.x - l / 2.0, at.y - h + 2, l, h - 1), BODY)
+				_item(&"scrap", _lying_at(it.pos))
 
 
 ## Eggs and larvae lying where they were put (carried ones are drawn with
@@ -386,99 +450,231 @@ func _lying_at(p: Vector2) -> Vector2:
 ## Draws a small item from items.png with its bottom row on the art pixel
 ## `at`, centred on it.
 func _item(kind: StringName, at: Vector2) -> void:
+	var size: Vector2i = ITEM[kind][1]
+	_item_at(self, kind, Rect2(at - Vector2(floorf(size.x / 2.0), size.y - 1), Vector2(size)))
+
+
+## Draws a small item from items.png into `dst` on canvas item `on`.
+func _item_at(on: CanvasItem, kind: StringName, dst: Rect2) -> void:
 	var frame: int = ITEM[kind][0]
 	var size: Vector2i = ITEM[kind][1]
-	var src := Rect2(frame * ITEM_FRAME, 0, size.x, size.y)
-	var dst := Rect2(at - Vector2(floorf(size.x / 2.0), size.y - 1), Vector2(size))
-	draw_texture_rect_region(ITEMS_ART, dst, src)
+	on.draw_texture_rect_region(ITEMS_ART, dst, Rect2(frame * ITEM_FRAME, 0, size.x, size.y))
 
 
 func _pixel(at: Vector2, c: Color) -> void:
 	draw_rect(Rect2(at, Vector2.ONE), c)
 
 
-# --- ants ------------------------------------------------------------------
+# --- ants (art/SPEC.md §4) -----------------------------------------------------
 
-## Placeholder ant: abdomen, thorax and head blocks at true size, facing one of
-## four directions. On the surface it stands on the soil line.
-func _draw_ant(a: Ant, f: float) -> void:
-	var p := a.prev_pos.lerp(a.pos, f)
-	var face: Vector2i = _facing.get(a, Vector2i.RIGHT)
-	var d := a.pos - a.prev_pos
-	if d.length_squared() > 1e-6:
-		if absf(d.x) >= absf(d.y):
-			face = Vector2i(1 if d.x > 0.0 else -1, 0)
-		else:
-			face = Vector2i(0, 1 if d.y > 0.0 else -1)
-		_facing[a] = face
-	var t := farm.tuning
-	var length := t.worker_width
-	var thick := t.worker_height
-	if a.kind == &"queen":
-		length = t.queen_width
-		thick = t.queen_height
-	elif a.kind == &"drone":
-		length = t.drone_width
-		thick = t.drone_height
-	var flat := face.y == 0
-	var box := Vector2(length, thick) if flat else Vector2(thick, length)
-	var centre := Vector2(SOIL_AT) + p
-	if p.y < 0.0:  # surface: feet on the soil line; in the air (drones) above it
-		centre.y = minf(SOIL_AT.y - box.y / 2.0, SOIL_AT.y + p.y)
-	var at := centre - box / 2.0
-	var col := WORKER
-	if a.kind == &"queen":
-		col = QUEEN
-	elif a.kind == &"drone":
-		col = DRONE
-	if show_jobs and a.job == &"dig":
-		col = JOB_DIG
-	elif show_jobs and a.job == &"refill":
-		col = JOB_REFILL
-	# Along the body from the back: abdomen half, thorax a quarter, head the rest.
-	var abd := ceili(length * 0.5)
-	var tho := maxi(1, int(length * 0.25))
-	var head := length - abd - tho
-	var parts := [[0, abd, thick], [abd, tho, maxi(1, thick - 2)], [abd + tho, head, maxi(1, thick - 1)]]
-	var forward := face.x > 0 or face.y > 0
-	for part in parts:
-		var along: float = part[0] if forward else length - part[0] - part[1]
-		var across: float = floorf((thick - part[2]) / 2.0)
-		_body_rect(at, flat, along, part[1], across, part[2], col)
-	if a.kind == &"drone":  # two wing pixels on the thorax's back
-		var wing_at: float = abd - 1 if forward else length - abd - 1
-		_body_rect(at, flat, wing_at, 2, -1, 1, WING)
-	# Whatever it carries, held just in front of the head.
-	var held := _held(a)
-	if held.is_empty():
+## Draws every ant and body on the ant layer, which is tinted with the ant
+## color. Untinted things (carried crumbs, eggs, pellets) keep their colors,
+## since the shader only changes the five grays.
+func _draw_ant_layer() -> void:
+	if farm == null or _ant_meta.is_empty():
 		return
-	var hl: int = held[0]
-	var hw: int = held[1]
-	var tip: float = length if forward else -hl
-	_body_rect(at, flat, tip, hl, floorf((thick - hw) / 2.0), hw, held[2])
+	_draw_bodies()
+	var f := farm.step_fraction()
+	for a in _update_looks():
+		_draw_ant(a, _looks[a], a.prev_pos.lerp(a.pos, f))
+	_ant_layer.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
-## [length, width, colour] of what `a` carries, or [] for nothing.
-func _held(a: Ant) -> Array:
-	if a.carrying > 0:
-		return [2, 2, PELLET]
-	match a.load:
-		&"crumb":
-			return [1, 1, CRUMB]
-		&"scrap":
-			return [1, 1, SCRAP]
-		&"egg":
-			return [1, 1, EGG]
-		&"larva":
-			return [2, 1, LARVA]
-		&"body":
-			return [4, 2, BODY]
-	return []
+## Steers every ant's look for this frame (facing, distance walked) and
+## returns the ants in drawing order. Looks of ants that have died are dropped.
+func _update_looks() -> Array[Ant]:
+	var f := farm.step_fraction()
+	var now := (farm.steps + f) * Farm.STEP_SECONDS
+	var dt := 0.0 if _farm_time < 0.0 else maxf(0.0, now - _farm_time)
+	_farm_time = now
+	var looks := {}
+	for a in farm.ants:
+		var look: AntLook = _looks.get(a)
+		if look == null:
+			look = AntLook.new()
+			# Object ids can be negative, so posmod keeps the offset (and the
+			# frame number) from going below zero.
+			look.phase = float(posmod(a.get_instance_id(), 997))
+			var d := a.pos - a.prev_pos
+			if d.length_squared() > 1e-6:
+				look.face = _dir8(d)
+				look.mirror = _is_left(look.face)
+		looks[a] = look
+		_steer(look, a.prev_pos.lerp(a.pos, f), dt)
+	_looks = looks
+	return farm.ants
 
 
-## A rect given along/across the body, turned to the ant's axis.
-func _body_rect(at: Vector2, flat: bool, along: float, l: float, across: float, w: float, c: Color) -> void:
-	if flat:
-		draw_rect(Rect2(at + Vector2(along, across), Vector2(l, w)), c)
+## Updates the ant's averaged movement and, after turn_seconds of moving a new
+## way, its facing (SPEC §4.2, decided Dec 19, 2026: steadier facing).
+func _steer(look: AntLook, p: Vector2, dt: float) -> void:
+	if look.at == Vector2.INF:
+		look.at = p
+	var moved := p - look.at
+	look.at = p
+	look.odo += moved.length()
+	if dt <= 0.0:
+		return
+	var t := farm.tuning
+	var k := 1.0 - exp(-dt / maxf(t.turn_smooth_seconds, 0.001))
+	look.vel = look.vel.lerp(moved / dt, k)
+	if look.vel.length() < MOVING:
+		look.want = -1
+		return
+	var dir := _dir8(look.vel)
+	if dir == look.face:
+		look.want = -1
+	elif dir == look.want:
+		look.want_t += dt
+		if look.want_t >= t.turn_seconds:
+			look.face = dir
+			look.want = -1
 	else:
-		draw_rect(Rect2(at + Vector2(across, along), Vector2(w, l)), c)
+		look.want = dir
+		look.want_t = dt
+	if look.face != 2 and look.face != 6:
+		look.mirror = _is_left(look.face)
+
+
+## One of 8 facings for a movement (y grows down on screen).
+static func _dir8(v: Vector2) -> int:
+	var a := atan2(-v.y, v.x)  # 0 = right, counter-clockwise
+	return posmod(roundi(a / (PI / 4.0)), 8)
+
+
+static func _is_left(face: int) -> bool:
+	return face >= 3 and face <= 5
+
+
+func _draw_ant(a: Ant, look: AntLook, p: Vector2) -> void:
+	var m: Dictionary = _ant_meta.get(a.kind, {})
+	if m.is_empty():
+		return
+	var anim := _anim_of(a, m)
+	var form: Array = FACINGS[look.face]
+	var diag: bool = form[0]
+	var angle: float = form[1]
+	var mirror: bool = form[2]
+	if anim == &"fly" or not (m["diag"] as Array).has(String(anim)):
+		diag = false  # side-only animations face left or right
+		angle = 0.0
+		mirror = look.mirror
+	var n: int = m["frame"]
+	var centre := Vector2(SOIL_AT) + p
+	# On the surface, an ant seen from the side stands with its feet row on the
+	# last sky row; in the air (a flying drone) it's drawn where it is.
+	if p.y < 0.0 and not diag and angle == 0.0:
+		var feet: int = m["feet"]
+		centre.y = minf(centre.y, SOIL_AT.y - 1 - feet + n / 2.0)
+	var frame := _frame_of(a, look, m, anim)
+	_sprite(a.kind, diag, anim, frame, centre, angle, mirror)
+	_draw_held(a, m, diag, angle, mirror, centre)
+
+
+## Which animation an ant shows (SPEC §4.4), and the still frame when idle.
+func _anim_of(a: Ant, m: Dictionary) -> StringName:
+	var anims: Dictionary = m["anims"]
+	var holds := a.carrying > 0 or a.load != &""
+	if a.flying and anims.has("fly"):
+		return &"fly"
+	if a.is_walking():
+		return &"carry" if holds and anims.has("carry") else &"walk"
+	var want := &"idle"
+	if a.stage in DIG_STAGES:
+		want = &"dig"
+	elif a.stage in WORK_STAGES:
+		want = &"work"
+	elif a.stage == &"greeting":
+		want = &"greet"
+	elif a.stage == &"cleaning":
+		want = &"clean"
+	elif holds:
+		want = &"carry"  # standing still with a load: first carry frame
+	if not anims.has(String(want)):
+		want = &"work" if want == &"dig" and anims.has("work") else &"idle"
+	return want
+
+
+func _frame_of(a: Ant, look: AntLook, m: Dictionary, anim: StringName) -> int:
+	var spec: Array = m["anims"][String(anim)]
+	var count: int = spec[0]
+	var fps: float = spec[1]
+	if fps <= 0.0 or count <= 1:
+		return 0
+	if anim == &"carry" and not a.is_walking():
+		return 0
+	if anim == &"walk" or anim == &"carry" or anim == &"fly":
+		# Legs and wings keep pace with how far it really moved: the listed fps
+		# is at its normal speed.
+		var t := farm.tuning
+		var normal := t.queen_speed if a.kind == &"queen" else t.worker_speed
+		if anim == &"fly":
+			normal = t.fly_speed
+		return posmod(int(look.odo * fps / maxf(normal, 0.1) + look.phase), count)
+	return posmod(int(_clock * fps + look.phase), count)
+
+
+## Draws one frame of a sheet centred on `centre`, turned and mirrored.
+func _sprite(kind: StringName, diag: bool, anim: StringName, frame: int, centre: Vector2,
+		angle: float, mirror: bool) -> void:
+	var m: Dictionary = _ant_meta[kind]
+	var n: int = m["frame"]
+	var rows: Array = m["diag"] if diag else m["anims"].keys()
+	var row := rows.find(String(anim))
+	if row < 0:
+		return
+	var tex: Texture2D = ANT_ART[kind][1 if diag else 0]
+	_ant_layer.draw_set_transform(centre, angle, Vector2(-1.0 if mirror else 1.0, 1.0))
+	_ant_layer.draw_texture_rect_region(tex, Rect2(-n / 2.0, -n / 2.0, n, n),
+			Rect2(frame * n, row * n, n, n))
+	_ant_layer.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+## Whatever `a` carries, drawn at its mouth (SPEC §4.4): the item's bottom row
+## on the mouth pixel, reaching forward (back toward the ant when it faces
+## left, and hanging below when it faces down).
+func _draw_held(a: Ant, m: Dictionary, diag: bool, angle: float, mirror: bool, centre: Vector2) -> void:
+	var kind := &""
+	if a.carrying > 0:
+		kind = &"pellet"
+	elif a.load in [&"crumb", &"scrap", &"egg", &"larva"]:
+		kind = a.load
+	elif a.load != &"body":
+		return
+	var n: int = m["frame"]
+	var mp: Array = m["mouth_diag"] if diag else m["mouth"]
+	var local := Vector2(mp[0] + 0.5 - n / 2.0, mp[1] + 0.5 - n / 2.0)
+	var xf := Transform2D(angle, Vector2(-1.0 if mirror else 1.0, 1.0), 0.0, centre)
+	var mouth := (xf * local - Vector2(0.5, 0.5)).round()  # top-left of the mouth pixel
+	var left := mouth.x < centre.x - 1.0
+	var down := mouth.y > centre.y + 1.0
+	if kind == &"":  # a body: the dead sprite, lying the way the carrier faces
+		var of: StringName = a.task.of if a.task is Colony.Item else &"worker"
+		var dm: Dictionary = _ant_meta.get(of, {})
+		if dm.is_empty():
+			return
+		var dn: int = dm["frame"]
+		var dfeet: int = dm["feet"]
+		var x := mouth.x - dn + 2.0 if left else mouth.x - 1.0
+		_sprite(of, false, &"dead", 0, Vector2(x + dn / 2.0, mouth.y - dfeet + dn / 2.0), 0.0, left)
+		return
+	var size: Vector2i = ITEM[kind][1]
+	var tl := mouth - Vector2(size.x - 1 if left else 0, 0 if down else size.y - 1)
+	_item_at(_ant_layer, kind, Rect2(tl, Vector2(size)))
+
+
+## Bodies lying around or in the waste corner: the dead sprite, on its back,
+## with its lowest row where an item would lie (SPEC §6).
+func _draw_bodies() -> void:
+	for list in [farm.colony.bodies, farm.colony.waste]:
+		for it: Colony.Item in list:
+			if it.kind != &"body":
+				continue
+			var m: Dictionary = _ant_meta.get(it.of, {})
+			if m.is_empty():
+				continue
+			var n: int = m["frame"]
+			var feet: int = m["feet"]
+			var at := _lying_at(it.pos)
+			var flip := _grain(floori(it.pos.x * 2.0), floori(it.pos.y * 2.0)) % 2 == 0
+			_sprite(it.of, false, &"dead", 0, Vector2(at.x, at.y - feet + n / 2.0), 0.0, flip)

@@ -1,0 +1,147 @@
+{
+  "worker": {
+    "frame": 8,
+    "feet": 6,
+    "mouth": [
+      7,
+      3
+    ],
+    "mouth_diag": [
+      6,
+      1
+    ],
+    "anims": {
+      "idle": [
+        1,
+        0
+      ],
+      "walk": [
+        4,
+        8
+      ],
+      "carry": [
+        4,
+        8
+      ],
+      "dig": [
+        2,
+        6
+      ],
+      "work": [
+        2,
+        4
+      ],
+      "greet": [
+        2,
+        6
+      ],
+      "clean": [
+        4,
+        6
+      ],
+      "dead": [
+        1,
+        0
+      ]
+    },
+    "diag": [
+      "idle",
+      "walk",
+      "carry",
+      "dig",
+      "work",
+      "greet",
+      "clean"
+    ]
+  },
+  "queen": {
+    "frame": 14,
+    "feet": 10,
+    "mouth": [
+      12,
+      7
+    ],
+    "mouth_diag": [
+      11,
+      3
+    ],
+    "anims": {
+      "idle": [
+        1,
+        0
+      ],
+      "walk": [
+        4,
+        8
+      ],
+      "work": [
+        2,
+        4
+      ],
+      "greet": [
+        2,
+        6
+      ],
+      "clean": [
+        4,
+        6
+      ]
+    },
+    "diag": [
+      "idle",
+      "walk",
+      "work",
+      "greet",
+      "clean"
+    ]
+  },
+  "drone": {
+    "frame": 10,
+    "feet": 7,
+    "mouth": [
+      8,
+      4
+    ],
+    "mouth_diag": [
+      7,
+      3
+    ],
+    "anims": {
+      "idle": [
+        1,
+        0
+      ],
+      "walk": [
+        4,
+        8
+      ],
+      "work": [
+        2,
+        4
+      ],
+      "greet": [
+        2,
+        6
+      ],
+      "clean": [
+        4,
+        6
+      ],
+      "fly": [
+        2,
+        12
+      ],
+      "dead": [
+        1,
+        0
+      ]
+    },
+    "diag": [
+      "idle",
+      "walk",
+      "work",
+      "greet",
+      "clean"
+    ]
+  }
+}

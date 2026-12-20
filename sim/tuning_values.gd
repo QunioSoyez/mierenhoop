@@ -28,6 +28,7 @@ const KEYS := {
 	trouble = ["dirty_at", "hungry_hours", "trouble_speed", "trouble_aging"],
 	drones = ["fly_chance", "fly_speed", "fly_loops_min", "fly_loops_max", "sky_low", "sky_high",
 		"loop_min_width", "loop_max_width", "loop_min_height", "loop_max_height", "sky_margin"],
+	view = ["turn_seconds", "turn_smooth_seconds"],
 }
 
 # [farm]
@@ -156,6 +157,13 @@ var loop_max_width := 60
 var loop_min_height := 6
 var loop_max_height := 20
 var sky_margin := 4  # loops keep this many cells from the side glass
+# [view] (art/SPEC.md §4.2) how ants turn on screen; the sim never reads these
+## An ant turns to a new facing only after moving that way this long (seconds
+## of farm time), so stair-step routes and short shuffles don't flicker.
+var turn_seconds := 0.3
+## Its heading is its movement averaged over about this long, so a stair-step
+## route reads as a diagonal.
+var turn_smooth_seconds := 0.15
 
 ## Defaults overridden by the file at `path`. A missing or broken file just
 ## gives the defaults (with a warning), so the app always starts.

@@ -12,7 +12,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import build_ants_preview  # noqa: E402
 import build_preview  # noqa: E402
+import make_ants  # noqa: E402
 import make_frame  # noqa: E402
 import make_items  # noqa: E402
 import pixel as px  # noqa: E402
@@ -27,8 +29,10 @@ def main(root, preview=None):
             print("wrote", os.path.join(root, rel))
     make_frame.main(root)
     make_items.main(root)
+    make_ants.main(root)
     if preview:
         build_preview.main(root, preview)
+        build_ants_preview.main(root, os.path.join(preview, "ants"))
 
 
 if __name__ == "__main__":

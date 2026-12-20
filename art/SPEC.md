@@ -1,6 +1,6 @@
 # Mierenhoop — Art Spec
 
-> Last updated: December 19, 2026 (v0.1, Phase 3 step 1: waiting for Michael's review).
+> Last updated: December 20, 2026 (v0.2, Phase 3 step 4: ant sprites in the app; §4 matches what was built).
 > Design: `mierenhoop-design.md` §4 (what you see) and §5 (how the farm works), in the folder above the repo.
 > All sizes are in **art pixels**. The farm is drawn at **256×176** and shown at exactly **2× (Small), 3× (Medium) or 4× (Large)**. One soil cell = one art pixel.
 > Items marked **(Claude's call)** weren't discussed. Correct any of them.
@@ -102,7 +102,11 @@ Code makes the rest (**Claude's call** on which turn each uses, so legs stay on 
 | Down-right | diag, turned 90° right |
 | Down-left | diag, turned 90° right, mirrored |
 
-The direction comes from the way the ant moved, split into 8 slices; a standing ant keeps the last one (as the placeholder does now). On the surface, sideways ants stand on the soil line (`feet` row in §4.4).
+The direction comes from the way the ant moved, split into 8 slices; a standing ant keeps the last one. On the surface, sideways ants stand on the soil line (`feet` row in §4.5).
+
+**Steadier facing (decided Dec 19, 2026; view only, `tuning.cfg` `[view]`):** the heading is the ant's movement averaged over `turn_smooth_seconds` (0.15 s of farm time), so a stair-step route reads as a diagonal. It turns to a new facing only after heading that way for `turn_seconds` (0.3 s). Measured in Claude's workspace (seed 7, a 4-hour colony, one minute at 1x): quick back-and-forth turns dropped from 3.4 to 1.1 per ant-minute.
+
+**How the views are made:** worker and drone diagonals are drawn by hand. The queen's diagonals are her side frames turned 45° by `tools\art\rotsprite.py` (a RotSprite-style turn), which keeps her 14×14 frames consistent; at the worker's 8×8 it lost too much, so the worker isn't made that way.
 
 ### 4.3 Animations
 | Anim | Frames | Speed | Worker | Queen | Drone | Notes |
@@ -115,7 +119,11 @@ The direction comes from the way the ant moved, split into 8 slices; a standing 
 | greet | 2 | 6 fps | ✓ | ✓ | ✓ | Antennae forward, tapping (step 5) |
 | clean | 4 | 6 fps | ✓ | ✓ | ✓ | Front leg wipes the antennae (step 5) |
 | fly | 2 | 12 fps | | | ✓ | Wings up, wings down. Sideways only |
-| dead | 1 | — | ✓ | | ✓ | On its back, legs up. Sideways only. Used for bodies, lying or carried |
+| dead | 1 | — | ✓ | | ✓ | On its back, legs up. Sideways only. Used for bodies, lying or carried. Its lowest row is the `feet` row, so it's placed like a standing ant |
+
+Queen: idle, walk, work, greet, clean (no carry or dig; she never does those jobs). Drone: idle, walk, work, greet, clean, fly, dead. Walk, carry and fly frames follow distance moved (the fps is at the ant's normal speed: `worker_speed`, `queen_speed`, `fly_speed`), so legs keep pace at any farm speed or when trouble slows the colony. The other animations run on real time.
+
+Drone wings use the fixed wing colors (§3.3), so they never take the ant tint. Queen and drones are drawn mostly in the ramp's darker shades (decided Dec 19, 2026), so they read darker than workers in any ant color. The queen is wingless.
 
 ### 4.4 Which animation an ant shows (from `sim\ant.gd` and the jobs)
 Checked in this order:
@@ -124,22 +132,27 @@ Checked in this order:
 3. Standing, by `stage`: `biting`, `filling` → **dig** · `taking`, `picking`, `putting`, `dropping`, `storing`, `feeding`, `eating` → **work** · the new greet and clean stages (step 5) → **greet** / **clean**.
 4. Anything else: **idle** (first carry frame if it's holding something).
 
+An animation an ant doesn't have falls back: dig to work, anything else to idle.
+
 Each ant starts its animations at a random frame, so a crowd doesn't move in step.
 
 ### 4.5 `art\ants\ants.json`
-The source of truth for frame sizes, rows and points. Points are in art pixels from the frame's top-left, in the **side** view (code turns them for the other directions).
+Written by `tools\art\make_ants.py` with the sheets. Points are in art pixels from the frame's top-left; the code turns and mirrors them with the frame.
 ```json
 {
   "worker": {
-    "frame": 8, "feet": 6, "mouth": [7, 4],
+    "frame": 8, "feet": 6, "mouth": [7, 3], "mouth_diag": [6, 1],
     "anims": { "idle": [1, 0], "walk": [4, 8], "carry": [4, 8], "dig": [2, 6],
-               "work": [2, 4], "greet": [2, 6], "clean": [4, 6] }
+               "work": [2, 4], "greet": [2, 6], "clean": [4, 6], "dead": [1, 0] },
+    "diag": ["idle", "walk", "carry", "dig", "work", "greet", "clean"]
   },
-  "queen": { "frame": 14, "feet": 10, "mouth": [12, 6], "anims": { "...": [] } },
-  "drone": { "frame": 10, "feet": 7, "mouth": [9, 5], "anims": { "...": [] } }
+  "queen": { "frame": 14, "feet": 10, "mouth": [12, 7], "mouth_diag": [11, 3], "...": "..." },
+  "drone": { "frame": 10, "feet": 7, "mouth": [8, 4], "mouth_diag": [7, 3], "...": "..." }
 }
 ```
-`anims` = `[frames, fps]`, listed in row order. The `diag` sheet has the same rows. `feet` and `mouth` are starting values; the script writes the real ones.
+- `anims` = `[frames, fps]` in the side sheet's row order (fps 0 = one still frame). `diag` lists the diagonal sheet's rows, in order (fly and dead are side only).
+- `mouth` is with the head raised (carry); `mouth_diag` is the same point in the diagonal view. A carried thing is drawn with its bottom row on the mouth pixel, reaching forward (toward the ant when it faces left, hanging below when it faces down). A carried body is the dead sprite.
+- Files: `worker_side.png`, `worker_diag.png`, `queen_side.png`, `queen_diag.png`, `drone_side.png`, `drone_diag.png`.
 
 ---
 
@@ -214,7 +227,9 @@ mierenhoop-app\
 └─ tools\art\            ← Python 3 + Pillow + numpy, as in Duizendpoot
    ├─ pixel.py           ← palette, ramps, image helpers
    ├─ make_frame.py  make_ants.py  make_items.py
+   ├─ rotsprite.py       ← 45° turn for the queen's diagonal frames
    ├─ build_preview.py   ← the 2×/3×/4× PNG mockups for review
+   ├─ build_ants_preview.py ← ant close-ups, animated GIFs and a small farm scene
    └─ build_art.py       ← runs them all
 ```
 
@@ -224,6 +239,6 @@ mierenhoop-app\
 
 ---
 
-## 8. Open questions for later steps
-- Whether a drone's straight landing glide visibly passes through a tall mound (carried over from Phase 2 Round 7). Checked in step 4 with the real sprites.
-- Whether the diagonal view looks OK at 6×3. If it doesn't, falling back to 4 directions only changes code, not the side sheets.
+## 8. Answered in step 4 (Dec 20, 2026)
+- **Diagonal view at 6×3:** works; Michael approved the worker, queen and drone sheets, so 8 directions stay.
+- **A drone's landing glide through a tall mound** (carried over from Phase 2 Round 7): it happens on most landings near a mound, but the drone is drawn in front of the mound, just as ants walking on the surface are, so it reads as flying past the pile, not through it. No change needed unless it looks wrong on Michael's PC.

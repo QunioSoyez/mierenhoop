@@ -70,3 +70,12 @@ func test_every_key_is_in_tuning_cfg_with_its_default() -> void:
 			if cfg.has_section_key(section, key) and key not in ["digger_share", "food_share"]:
 				var v = type_convert(cfg.get_value(section, key), typeof(t.get(key)))
 				assert_eq(v, t.get(key), "[%s] %s matches the built-in default" % [section, key])
+
+
+func test_view_values() -> void:
+	var t := TuningValues.new()
+	assert_almost_eq(t.turn_seconds, 0.3, 0.0001)
+	assert_almost_eq(t.turn_smooth_seconds, 0.15, 0.0001)
+	var real := TuningValues.from_file("res://tuning.cfg")
+	assert_almost_eq(real.turn_seconds, 0.3, 0.0001, "tuning.cfg [view] is read")
+	assert_almost_eq(real.turn_smooth_seconds, 0.15, 0.0001)
