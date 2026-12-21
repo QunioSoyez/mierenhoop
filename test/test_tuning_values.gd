@@ -53,6 +53,7 @@ func test_real_tuning_cfg_loads() -> void:
 	assert_eq(t.max_connector_points, 25)
 	assert_eq(t.drop_max_cells, 12)
 	assert_almost_eq(t.digger_share, 1.0 / 3.0, 0.001)
+	assert_eq(t.min_diggers, 3)
 	assert_almost_eq(t.fill_seconds, 2.0, 0.0001)
 	assert_almost_eq(t.refill_minutes, 30.0, 0.0001)
 	assert_almost_eq(t.refill_jitter, 0.2, 0.0001)

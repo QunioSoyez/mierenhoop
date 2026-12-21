@@ -333,7 +333,7 @@ func _no_limit() -> int:
 
 ## How many workers may dig at once.
 func max_diggers() -> int:
-	return maxi(1, floori(worker_count() * tuning.digger_share))
+	return maxi(tuning.min_diggers, floori(worker_count() * tuning.digger_share))
 
 
 # --- ants ------------------------------------------------------------------

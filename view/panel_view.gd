@@ -27,7 +27,7 @@ const RIGHT := 114
 const CARD_X := 6
 const CARD_W := 112
 const FOOD_Y := 51
-const DIRT_Y := 61
+const DEAD_Y := 61
 ## The bars' inside.
 const BAR_X := 36
 const BAR_W := 58
@@ -37,7 +37,7 @@ const INK := Color("57391f")
 const RED := Color("b42a1c")
 const STORED := Color("c8a040")
 const PILED := Color("f0d060")
-const DIRT := Color("5c5a2a")
+const BODIES := Color("5c5a2a")
 
 var farm: Farm
 var actions: FarmActions
@@ -139,8 +139,8 @@ func _draw() -> void:
 	_bar(FOOD_Y, 0, stored, STORED)
 	_bar(FOOD_Y, stored, bar_px(f.stored + f.piled, f.food_full), PILED)
 	_mark(FOOD_Y, bar_px(f.food_mark, f.food_full))
-	_bar(DIRT_Y, 0, bar_px(f.bodies, f.dirt_full), RED if f.dirty else DIRT)
-	_mark(DIRT_Y, bar_px(f.dirt_mark, f.dirt_full))
+	_bar(DEAD_Y, 0, bar_px(f.bodies, f.dirt_full), RED if f.dirty else BODIES)
+	_mark(DEAD_Y, bar_px(f.dirt_mark, f.dirt_full))
 
 
 ## Every text on the card: {x, y, text, red}, x and y its top-left.
@@ -156,7 +156,7 @@ static func texts(f: PanelFacts) -> Array[Dictionary]:
 	line.call(LEFT, MID_R, 39, "EGGS", str(f.eggs))
 	line.call(MID_X, RIGHT, 39, "LARVAE", str(f.larvae))
 	line.call(LEFT, RIGHT, FOOD_Y, "FOOD", str(f.stored + f.piled), f.needs_feed)
-	line.call(LEFT, RIGHT, DIRT_Y, "DIRT", str(f.bodies), f.needs_clean)
+	line.call(LEFT, RIGHT, DEAD_Y, "DEAD", str(f.bodies), f.needs_clean)
 	out.append({x = CARD_X + (CARD_W - text_width(f.status)) / 2, y = 71, text = f.status, red = f.alert})
 	var names := ["DIGGING", "NURSING", "FORAGING", "CLEANING", "EATING", "RESTING"]  # PanelFacts.Group
 	for i in names.size():

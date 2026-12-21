@@ -85,7 +85,7 @@ func test_labels_turn_red_with_their_lamp() -> void:
 	assert_eq(red.call(), ["FOOD"])
 	f.needs_clean = true
 	f.alert = true
-	assert_eq(red.call(), ["FOOD", "DIRT", f.status])
+	assert_eq(red.call(), ["FOOD", "DEAD", f.status])
 
 
 func test_bar_lengths() -> void:

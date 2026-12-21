@@ -176,10 +176,10 @@ func test_start_chambers_get_dug() -> void:
 	var f := _farm(6, 5)
 	for i in 4 * HOUR:
 		f.step()
-	# One queen and one brood chamber; food chambers can be more (a second is
-	# planned once the first fills, Phase 2 round 2).
+	# One queen chamber; there can be more food and brood chambers by now (a
+	# second is planned once the first fills, Phase 2 rounds 2 and 3).
 	assert_eq(f.chambers[&"queen"].size(), 1, "one queen chamber")
-	assert_eq(f.chambers[&"brood"].size(), 1, "one brood chamber")
+	assert_between(f.chambers[&"brood"].size(), 1, f.tuning.max_brood_chambers, "brood chambers")
 	for k in [&"queen", &"food", &"brood"]:
 		var ids: Array[int] = f.chambers[k]
 		assert_eq(f.tunnels.remaining(ids[0]), 0, "first %s chamber fully dug after 4 hours" % k)
@@ -428,3 +428,14 @@ func test_dropped_plans_never_strand_a_join() -> void:
 
 func test_dropped_plans_never_strand_a_branch() -> void:
 	assert_true(_dropping_keeps(&"branch"), "a branch between two plans found")
+
+
+func test_three_of_the_five_first_workers_may_dig() -> void:
+	# At a plain third only one did, and the other four just rested (Dec 21, 2026).
+	var f := Farm.new(5, TuningValues.new())
+	assert_eq(f.max_diggers(), 3)
+	for i in 6:
+		f.add_worker()
+	assert_eq(f.max_diggers(), 3, "a third of 11 is still 3")
+	f.add_worker()
+	assert_eq(f.max_diggers(), 4, "a third from there")

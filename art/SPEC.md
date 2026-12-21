@@ -271,8 +271,8 @@ Design §6.1. Made by `tools\art\make_panel.py`, which has every number below. T
 | --- | --- |
 | 9, 19 | Farm age, Colony |
 | 29, 39 | Workers and Drones, Eggs and Larvae |
-| 51, 61 | Food and Dirt, each with a bar |
+| 51, 61 | Food and Dead, each with a bar |
 | 71 | Status line, centered on the card |
 | 83, 92, 101 | Digging and Cleaning, Nursing and Eating, Foraging and Resting |
 
-**Bars:** the outline is 60×7 at x 35; the inside is 58×5 from (36, y + 1). Stored food `#c8a040`, food on piles `#f0d060`, dirt `#5c5a2a`, or red once dirty. The mark is 3 ink dots on inside rows 1, 3 and 5.
+**Bars:** the outline is 60×7 at x 35; the inside is 58×5 from (36, y + 1). Stored food `#c8a040`, food on piles `#f0d060`, dead `#5c5a2a`, or red once dirty. The mark is 3 ink dots on inside rows 1, 3 and 5.
