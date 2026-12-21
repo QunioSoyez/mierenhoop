@@ -7,8 +7,9 @@ extends Node2D
 ## from art/ants/ (SPEC §4) drawn on a child layer tinted with the ant color,
 ## between this node and the frame. Soil, tunnel walls, mounds and food follow
 ## art/SPEC.md §6; small items are sprites from art/items/items.png.
-## The Feed and Clean buttons (BaseButtons) are sprites from
-## art/frame/buttons.png on top of the frame, lit when the farm needs them.
+## The base's buttons (BaseButtons) are sprites on top of the frame: Feed and
+## Clean from art/frame/buttons.png, lit when the farm needs them, and INFO from
+## art/frame/info_button.png, pressed in while the control panel is open.
 ## Soil is an image that only updates the cells Soil.changed reports; mounds
 ## are a second image that only updates columns whose height changed. Ants are
 ## blended from prev_pos to pos by the farm's step fraction, so they move
@@ -26,7 +27,8 @@ const SOIL_AT := Vector2i(12, 58)
 
 const FRAME_ART := preload("res://art/frame/frame.png")
 const SCENERY_ART := preload("res://art/frame/scenery.png")
-const BUTTONS_ART := preload("res://art/frame/buttons.png")
+const BUTTONS_ART := preload("res://art/frame/buttons.png")  # rows: Feed, Clean
+const INFO_ART := preload("res://art/frame/info_button.png")
 const SKY := Color("bfe3f2")
 const ITEMS_ART := preload("res://art/items/items.png")
 ## Frames in items.png (4x4 each), and each item's drawn size: it's drawn with
@@ -94,7 +96,9 @@ var farm: Farm
 var frame_color: StringName = &"green"
 ## Which button is held down, for the pressed look (set by the farm window).
 var buttons: BaseButtons
-var _button_sprites := {}  # &"feed" / &"clean" -> Sprite2D
+## Keeps INFO pressed in.
+var panel_open := false
+var _button_sprites := {}  # name in BaseButtons.RECTS -> Sprite2D
 var _sky: ColorRect
 var _scenery: Sprite2D
 var _frame: Sprite2D
@@ -152,8 +156,9 @@ func _ready() -> void:
 	_ant_layer.draw.connect(_draw_ant_layer)
 	add_child(_ant_layer)
 	_frame = _art_sprite(FRAME_ART, Vector2.ZERO)
-	for name: StringName in BaseButtons.ROW:
-		var b := _art_sprite(BUTTONS_ART, Vector2(BaseButtons.rect(name).position))
+	for name: StringName in BaseButtons.RECTS:
+		var b := _art_sprite(INFO_ART if name == &"info" else BUTTONS_ART,
+				Vector2(BaseButtons.RECTS[name].position))
 		b.region_enabled = true
 		_button_sprites[name] = b
 	_update_buttons()
@@ -242,13 +247,16 @@ func _process(delta: float) -> void:
 func _update_buttons() -> void:
 	for name: StringName in _button_sprites:
 		var f := _button_frame(name)
-		var sz := BaseButtons.SIZE
-		_button_sprites[name].region_rect = Rect2(f * sz.x, BaseButtons.ROW[name] * sz.y, sz.x, sz.y)
+		var sz: Vector2i = BaseButtons.RECTS[name].size
+		var row := 1 if name == &"clean" else 0
+		_button_sprites[name].region_rect = Rect2(f * sz.x, row * sz.y, sz.x, sz.y)
 
 
 func _button_frame(name: StringName) -> int:
-	var is_lit := farm != null and BaseButtons.lit(farm, name)
 	var is_pressed := buttons != null and buttons.pressed == name
+	if name == &"info":
+		return 1 if is_pressed or panel_open else 0
+	var is_lit := farm != null and BaseButtons.lit(farm, name)
 	return BaseButtons.frame(is_lit, is_pressed)
 
 
