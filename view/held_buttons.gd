@@ -42,3 +42,12 @@ func release(pos: Vector2, px: int) -> StringName:
 ## Lets go without a click (the button came up outside the window).
 func cancel() -> void:
 	pressed = &""
+
+
+## Every frame: cancels if the button came up outside `w`, where its release
+## doesn't arrive as an input event.
+func cancel_if_let_go(w: Window) -> void:
+	if pressed == &"" or DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT:
+		return
+	if not Rect2i(w.position, w.size).has_point(DisplayServer.mouse_get_position()):
+		cancel()

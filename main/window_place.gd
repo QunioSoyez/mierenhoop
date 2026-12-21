@@ -1,7 +1,12 @@
 class_name WindowPlace
 extends RefCounted
-## Where a window goes so all of it is on a screen (design §7). Just numbers,
-## in screen pixels.
+## Where a window goes so all of it is on a screen (design §7), in screen
+## pixels.
+
+
+## The usable part of the screen most of `window` is on (works for a hidden one).
+static func screen_under(window: Rect2i) -> Rect2i:
+	return DisplayServer.screen_get_usable_rect(DisplayServer.get_screen_from_rect(Rect2(window)))
 
 
 ## Top-left corner for a window of `size` with the same middle as `on`, moved

@@ -3,10 +3,10 @@ extends Node
 ## corners, plus Godot's main window tucked away (1x1, click-through, no
 ## taskbar button), as in Duizendpoot and the Phase 0 window test.
 ## Drag the frame (not the glass) to move it; right-click for the menu.
-## The Feed and Clean buttons on the base (BaseButtons) click instead of
+## The buttons on the base (BaseButtons) click instead of
 ## dragging, lit or not; Feed with max_piles out does nothing (design §5.5).
-## Every choice and request (menu, base buttons, debug panel) goes through
-## FarmActions; _on_changed() and _on_asked() do the work.
+## INFO opens the control panel (PanelWindow), a second window tied to the farm.
+## Every choice and request (menus, buttons, both panels) goes through FarmActions; _on_changed() and _on_asked() do the work.
 ## A new random farm every run (the seed is printed) and no saving yet. Dev runs
 ## also open the debug panel beside the farm.
 ## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
@@ -35,6 +35,7 @@ var on_top_switch := OnTopSwitch.new(_start_on_top_call, _on_top_call_running)
 var _on_top_call := {}  # the running PowerShell helper (stdio, stderr, pid)
 var _menu_t := 0.0
 var buttons := BaseButtons.new()
+var control_panel: PanelWindow
 var panel: DebugPanel  # dev runs only, else null
 var _step_ms := 0.05  # recent average time per step
 var _actual := 1.0  # recent average real speed
@@ -60,6 +61,7 @@ func _ready() -> void:
 func new_farm(seed_value: int) -> void:
 	farm = Farm.new(seed_value, tuning)
 	view.show_farm(farm)
+	control_panel.view.show_farm(farm)
 	print("New farm, seed %d" % seed_value)
 	if panel != null:
 		panel.show_seed(seed_value)
@@ -76,15 +78,16 @@ func _process(delta: float) -> void:
 	if _menu_t <= 0.0:
 		_menu_t = MENU_REFRESH
 		_refresh_menu()
-	if buttons.pressed != &"" and not _left_down_over_window():
-		buttons.cancel()  # let go outside the window: no click
+	buttons.cancel_if_let_go(win)
 	if _dragging:
 		if DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT:
 			win.position = DisplayServer.mouse_get_position() - _grab
 		else:
 			_dragging = false
+			control_panel.pick_side()
 	if win.size != FarmView.ART * actions.px and win.mode == Window.MODE_WINDOWED:
 		_apply_size()  # Windows may resize it on a monitor with another scale
+	control_panel.update(delta)
 	if win.visible and OS.get_name() == "Windows":
 		on_top_switch.update(_hwnd(win), actions.on_top)
 
@@ -150,6 +153,11 @@ func _make_window() -> void:
 	win.window_input.connect(_on_input)
 	win.close_requested.connect(_quit)
 	add_child(win)
+	control_panel = PanelWindow.new(win, actions)
+	control_panel.put_up.connect(on_top_switch.godot_put_it_on_top)
+	control_panel.drag_started.connect(_start_drag)
+	control_panel.menu_asked.connect(_open_menu)
+	win.add_child(control_panel)
 	menu = FarmMenu.build(actions)
 	win.add_child(menu)
 	new_farm_box = NewFarmBox.new()
@@ -158,13 +166,14 @@ func _make_window() -> void:
 	_apply_size()
 
 
-## Size picked: the farm keeps its middle, then moves fully onto its screen.
+## Size picked: the farm keeps its middle, then moves fully onto its screen, and
+## over a bit more if the control panel needs the room.
 func _change_size() -> void:
 	var before := Rect2i(win.position, win.size)
-	var area := DisplayServer.screen_get_usable_rect(
-			DisplayServer.get_screen_from_rect(Rect2(before)))  # (works while hidden too)
+	var area := WindowPlace.screen_under(before)
 	_apply_size()
 	win.position = WindowPlace.over(before, win.size, area)
+	control_panel.change_size()
 
 
 func _apply_size() -> void:
@@ -195,29 +204,32 @@ func _on_input(event: InputEvent) -> void:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
 		var clicked := buttons.release(mb.position, actions.px)
-		if clicked != &"":
+		if clicked == &"info":
+			actions.set_panel_open(not actions.panel_open)
+		elif clicked != &"":
 			actions.ask(clicked)  # &"feed" or &"clean"
 		return
 	if not mb.pressed:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		if buttons.press(mb.position, actions.px):
-			return  # on Feed or Clean: no drag
+			return  # on a button: no drag
 		var glass := FarmView.GLASS
 		if not Rect2(glass.position * actions.px, glass.size * actions.px).has_point(mb.position):
-			_dragging = true
-			_grab = DisplayServer.mouse_get_position() - win.position
+			_start_drag()
 	elif mb.button_index == MOUSE_BUTTON_RIGHT:
-		_refresh_menu()
-		menu.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
+		_open_menu()
 
 
-## True while the left button is down, or the mouse is still over the farm
-## window (its release will come as an input event).
-func _left_down_over_window() -> bool:
-	if DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT:
-		return true
-	return Rect2i(win.position, win.size).has_point(DisplayServer.mouse_get_position())
+## From the farm's frame or the control panel; the two move together.
+func _start_drag() -> void:
+	_dragging = true
+	_grab = DisplayServer.mouse_get_position() - win.position
+
+
+func _open_menu() -> void:
+	_refresh_menu()
+	menu.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
 
 
 # --- tray, hide and show ---------------------------------------------------
@@ -244,15 +256,23 @@ func _on_tray_pressed(button: int, _at: Vector2i) -> void:
 
 func _show_or_hide() -> void:
 	if actions.shown:
-		show_again(win)
-		on_top_switch.godot_put_it_on_top()
+		_show_farm_again()
 		_bring_to_front()
 	else:
 		_dragging = false
 		buttons.cancel()
 		menu.hide()
 		new_farm_box.hide()
+		control_panel.farm_hiding()
 		win.hide()
+
+
+## The farm, then the control panel if it's open. Godot puts both on top.
+func _show_farm_again() -> void:
+	control_panel.farm_hiding()
+	show_again(win)
+	on_top_switch.godot_put_it_on_top()
+	control_panel.farm_shown()
 
 
 ## Shows `w`, also from minimized. Not by setting its mode while it's on screen:
@@ -266,8 +286,7 @@ static func show_again(w: Window) -> void:
 
 func _bring_to_front() -> void:
 	if win.mode == Window.MODE_MINIMIZED:
-		show_again(win)
-		on_top_switch.godot_put_it_on_top()
+		_show_farm_again()
 	win.grab_focus()
 
 
@@ -300,6 +319,10 @@ func _on_changed(what: StringName) -> void:
 			_change_size()
 		&"frame_color":
 			view.set_frame_color(actions.frame_color)
+			control_panel.view.set_frame_color(actions.frame_color)
+		&"panel_open":
+			view.panel_open = actions.panel_open
+			control_panel.open_or_close()
 		&"shown":
 			_show_or_hide.call_deferred()  # not while its own menu is still closing
 	_refresh_menu()
