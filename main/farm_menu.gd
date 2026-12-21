@@ -3,7 +3,7 @@ extends RefCounted
 ## The menu (design §6): its items, which ones are checked, and what picking one
 ## does. build() makes a new PopupMenu, so the right-click menu and the tray menu
 ## each get their own copy (Godot hands the tray's menu to Windows). refresh()
-## brings a copy up to date. Size, Always on top and Hide/Show aren't in it yet.
+## brings a copy up to date. Always on top and Hide/Show aren't in it yet.
 
 enum Id { STATUS, FEED, CLEAN, SPEED_1, SPEED_2, SPEED_5, SPEED_10,
 	SIZE_SMALL, SIZE_MEDIUM, SIZE_LARGE,
@@ -12,6 +12,7 @@ enum Id { STATUS, FEED, CLEAN, SPEED_1, SPEED_2, SPEED_5, SPEED_10,
 
 const SPEED_IDS := {1: Id.SPEED_1, 2: Id.SPEED_2, 5: Id.SPEED_5, 10: Id.SPEED_10}
 const SIZE_IDS := {2: Id.SIZE_SMALL, 3: Id.SIZE_MEDIUM, 4: Id.SIZE_LARGE}
+const SIZE_NAMES := {2: "Small", 3: "Medium", 4: "Large"}
 const COLOR_IDS := {
 	&"green": Id.COLOR_GREEN, &"red": Id.COLOR_RED, &"blue": Id.COLOR_BLUE,
 	&"yellow": Id.COLOR_YELLOW, &"purple": Id.COLOR_PURPLE, &"black": Id.COLOR_BLACK,
@@ -30,6 +31,7 @@ static func build(actions: FarmActions) -> PopupMenu:
 	m.add_item("Clean", Id.CLEAN)
 	m.add_separator()
 	_add_choices(m, "Speed", SPEED_IDS, actions, func(s: int) -> String: return "%dx" % s)
+	_add_choices(m, "Size", SIZE_IDS, actions, func(p: int) -> String: return SIZE_NAMES[p])
 	_add_choices(m, "Frame color", COLOR_IDS, actions,
 			func(c: StringName) -> String: return String(c).capitalize())
 	m.add_separator()

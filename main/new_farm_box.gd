@@ -52,12 +52,8 @@ func _ready() -> void:
 ## Opens over the middle of `farm_rect` (screen pixels), fully on its screen.
 func open(farm_rect: Rect2i) -> void:
 	size = Vector2i(_panel.get_combined_minimum_size().ceil())
-	var at := farm_rect.position + (farm_rect.size - size) / 2
-	var area := DisplayServer.screen_get_usable_rect(
-			DisplayServer.get_screen_from_rect(Rect2(farm_rect)))
-	if area.has_area():
-		at = at.clamp(area.position, (area.end - size).max(area.position))
-	position = at
+	position = WindowPlace.over(farm_rect, size, DisplayServer.screen_get_usable_rect(
+			DisplayServer.get_screen_from_rect(Rect2(farm_rect))))
 	show()
 	grab_focus()
 	cancel_button.grab_focus()

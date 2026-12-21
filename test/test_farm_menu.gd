@@ -1,7 +1,7 @@
 extends GutTest
 ## The menu itself (Phase 4 step 1, design §6): its items in order, the gray
 ## ones, check marks, and that picking an item reaches FarmActions.
-## Size, Always on top and Hide/Show join when they work (pieces 3 and 4).
+## Always on top and Hide/Show join when they work (piece 4).
 
 var farm: Farm
 var actions: FarmActions
@@ -37,9 +37,10 @@ func _submenu(text: String) -> PopupMenu:
 
 
 func test_items_in_design_order() -> void:
-	assert_eq(_texts(menu), ["6 ants", "-", "Feed", "Clean", "-", "Speed", "Frame color", "-",
+	assert_eq(_texts(menu), ["6 ants", "-", "Feed", "Clean", "-", "Speed", "Size", "Frame color", "-",
 			"New farm…", "-", "Start with Windows", "Quit"])
 	assert_eq(_texts(_submenu("Speed")), ["1x", "2x", "5x", "10x"])
+	assert_eq(_texts(_submenu("Size")), ["Small", "Medium", "Large"])
 	assert_eq(_texts(_submenu("Frame color")),
 			["Green", "Red", "Blue", "Yellow", "Purple", "Black", "White"])
 
@@ -55,10 +56,13 @@ func test_only_the_status_line_and_start_with_windows_are_gray() -> void:
 func test_checks_follow_the_choices() -> void:
 	assert_eq(_checked(_submenu("Speed")), ["1x"])
 	assert_eq(_checked(_submenu("Frame color")), ["Green"])
+	assert_eq(_checked(_submenu("Size")), ["Large"])
 	actions.set_speed(10)
+	actions.set_px(2)
 	actions.set_frame_color(&"purple")
 	FarmMenu.refresh(menu, actions, farm)
 	assert_eq(_checked(_submenu("Speed")), ["10x"])
+	assert_eq(_checked(_submenu("Size")), ["Small"])
 	assert_eq(_checked(_submenu("Frame color")), ["Purple"])
 
 

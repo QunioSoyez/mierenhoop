@@ -11,7 +11,7 @@ extends Node
 ## also open the debug panel beside the farm.
 ## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
 ## runs slower than asked instead of the window stuttering (the panel shows the
-## real speed). Size, tray and the on-top switch come next (Phase 4 step 1);
+## real speed). The tray and the on-top switch come next (Phase 4 step 1);
 ## the switch will go through the Windows extension, never Godot's setting.
 
 const STEP_BUDGET_MS := 20.0
@@ -147,6 +147,14 @@ func _make_window() -> void:
 	_apply_size()
 
 
+## Size picked: the farm keeps its middle, then moves fully onto its screen.
+func _change_size() -> void:
+	var before := Rect2i(win.position, win.size)
+	var area := DisplayServer.screen_get_usable_rect(win.current_screen)
+	_apply_size()
+	win.position = WindowPlace.over(before, win.size, area)
+
+
 func _apply_size() -> void:
 	view.scale = Vector2(actions.px, actions.px)
 	win.size = FarmView.ART * actions.px
@@ -212,6 +220,8 @@ func _on_changed(what: StringName) -> void:
 		&"speed":
 			if panel != null:
 				panel.show_speed(actions.speed)
+		&"px":
+			_change_size()
 		&"frame_color":
 			view.set_frame_color(actions.frame_color)
 	_refresh_menu()
