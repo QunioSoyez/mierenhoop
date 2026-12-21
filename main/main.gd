@@ -5,23 +5,26 @@ extends Node
 ## Drag the frame (not the glass) to move it; right-click for the menu.
 ## The Feed and Clean buttons on the base (BaseButtons) click instead of
 ## dragging, lit or not; Feed with max_piles out does nothing (design §5.5).
-## Phase 1: a new random farm every run (the seed is printed), no saving, and
-## the menu only has Quit. Dev runs also open the debug panel beside the farm.
+## Every choice and request (menu, base buttons, debug panel) goes through
+## FarmActions; _on_changed() and _on_asked() do the work.
+## A new random farm every run (the seed is printed) and no saving yet. Dev runs
+## also open the debug panel beside the farm.
 ## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
 ## runs slower than asked instead of the window stuttering (the panel shows the
-## real speed). Size, tray and the on-top switch come in Phase 4;
+## real speed). Size, tray and the on-top switch come next (Phase 4 step 1);
 ## the switch will go through the Windows extension, never Godot's setting.
 
-enum Menu { QUIT }
 const STEP_BUDGET_MS := 20.0
+const MENU_REFRESH := 0.5  # seconds between menu updates (its status line)
 
 var farm: Farm
 var view: FarmView
 var win: Window
-var px := 3
-var speed := 1
+var actions := FarmActions.new()
 var tuning: TuningValues
 var menu: PopupMenu
+var new_farm_box: NewFarmBox
+var _menu_t := 0.0
 var buttons := BaseButtons.new()
 var panel: DebugPanel  # dev runs only, else null
 ## Debug panel: press Feed and Clean whenever they light up (checked each frame).
@@ -35,7 +38,9 @@ var _grab := Vector2i.ZERO  # mouse position inside the window when the drag sta
 func _ready() -> void:
 	Engine.max_fps = 30
 	tuning = TuningValues.from_file("res://tuning.cfg")
-	px = clampi(tuning.scale, 2, 4)
+	actions.px = clampi(tuning.scale, 2, 4)
+	actions.changed.connect(_on_changed)
+	actions.asked.connect(_on_asked)
 	_make_window()
 	if OS.is_debug_build():
 		_make_panel()
@@ -59,6 +64,10 @@ func _process(delta: float) -> void:
 		if farm.needs_clean():
 			farm.clean()
 	_run_sim(delta)
+	_menu_t -= delta
+	if _menu_t <= 0.0:
+		_menu_t = MENU_REFRESH
+		_refresh_menu()
 	if buttons.pressed != &"" and not _left_down_over_window():
 		buttons.cancel()  # let go outside the window: no click
 	if _dragging:
@@ -66,7 +75,7 @@ func _process(delta: float) -> void:
 			win.position = DisplayServer.mouse_get_position() - _grab
 		else:
 			_dragging = false
-	if win.size != FarmView.ART * px and win.mode == Window.MODE_WINDOWED:
+	if win.size != FarmView.ART * actions.px and win.mode == Window.MODE_WINDOWED:
 		_apply_size()  # Windows may resize it on a monitor with another scale
 
 
@@ -75,7 +84,7 @@ func _process(delta: float) -> void:
 func _run_sim(delta: float) -> void:
 	var limit := maxi(1, floori(STEP_BUDGET_MS / maxf(_step_ms, 0.001)))
 	var t0 := Time.get_ticks_usec()
-	var n := farm.advance(delta, speed, limit)
+	var n := farm.advance(delta, actions.speed, limit)
 	if n > 0:
 		var per := (Time.get_ticks_usec() - t0) / 1000.0 / n
 		_step_ms = lerpf(_step_ms, per, 0.1)
@@ -88,19 +97,17 @@ func _run_sim(delta: float) -> void:
 
 func _make_panel() -> void:
 	panel = DebugPanel.new(view)
-	panel.speed_picked.connect(func(s: int) -> void:
-		speed = s
-		panel.show_speed(s))
+	panel.speed_picked.connect(actions.set_speed)
 	panel.new_farm_asked.connect(new_farm)
 	panel.workers_asked.connect(func(n: int) -> void:
 		for i in n:
 			farm.add_worker())
-	panel.feed_asked.connect(func() -> void: farm.feed())
-	panel.clean_asked.connect(func() -> void: farm.clean())
+	panel.feed_asked.connect(actions.ask.bind(&"feed"))
+	panel.clean_asked.connect(actions.ask.bind(&"clean"))
 	panel.bodies_asked.connect(_add_bodies)
 	panel.auto_care_toggled.connect(func(on: bool) -> void: auto_care = on)
 	add_child(panel)
-	panel.show_speed(speed)
+	panel.show_speed(actions.speed)
 	panel.position = win.position + Vector2i(win.size.x + 12, 0)
 
 
@@ -124,7 +131,7 @@ func _make_window() -> void:
 	win.always_on_top = true  # set once at start; never flipped through Godot
 	var area := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
 	win.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
-	win.size = FarmView.ART * px
+	win.size = FarmView.ART * actions.px
 	win.position = area.position + (area.size - win.size) / 2
 	view = FarmView.new()
 	view.buttons = buttons
@@ -132,17 +139,18 @@ func _make_window() -> void:
 	win.window_input.connect(_on_input)
 	win.close_requested.connect(_quit)
 	add_child(win)
-	menu = PopupMenu.new()
-	menu.add_item("Quit", Menu.QUIT)
-	menu.id_pressed.connect(_on_menu)
+	menu = FarmMenu.build(actions)
 	win.add_child(menu)
+	new_farm_box = NewFarmBox.new()
+	new_farm_box.confirmed.connect(func() -> void: new_farm(randi()))
+	add_child(new_farm_box)
 	_apply_size()
 
 
 func _apply_size() -> void:
-	view.scale = Vector2(px, px)
-	win.size = FarmView.ART * px
-	win.mouse_passthrough_polygon = _outline(px)
+	view.scale = Vector2(actions.px, actions.px)
+	win.size = FarmView.ART * actions.px
+	win.mouse_passthrough_polygon = _outline(actions.px)
 
 
 ## The frame's outline in window pixels. Outside it the window is see-through
@@ -166,27 +174,22 @@ func _on_input(event: InputEvent) -> void:
 	if mb == null:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
-		_on_button(buttons.release(mb.position, px))
+		var clicked := buttons.release(mb.position, actions.px)
+		if clicked != &"":
+			actions.ask(clicked)  # &"feed" or &"clean"
 		return
 	if not mb.pressed:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
-		if buttons.press(mb.position, px):
+		if buttons.press(mb.position, actions.px):
 			return  # on Feed or Clean: no drag
 		var glass := FarmView.GLASS
-		if not Rect2(glass.position * px, glass.size * px).has_point(mb.position):
+		if not Rect2(glass.position * actions.px, glass.size * actions.px).has_point(mb.position):
 			_dragging = true
 			_grab = DisplayServer.mouse_get_position() - win.position
 	elif mb.button_index == MOUSE_BUTTON_RIGHT:
+		_refresh_menu()
 		menu.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
-
-
-## A click on a base button.
-func _on_button(name: StringName) -> void:
-	if name == &"feed":
-		farm.feed()  # does nothing with max_piles already out
-	elif name == &"clean":
-		farm.clean()
 
 
 ## True while the left button is down, or the mouse is still over the farm
@@ -197,9 +200,33 @@ func _left_down_over_window() -> bool:
 	return Rect2i(win.position, win.size).has_point(DisplayServer.mouse_get_position())
 
 
-func _on_menu(id: int) -> void:
-	if id == Menu.QUIT:
-		_quit()
+func _refresh_menu() -> void:
+	FarmMenu.refresh(menu, actions, farm)
+
+
+# --- actions ---------------------------------------------------------------
+
+## A choice changed, whoever changed it.
+func _on_changed(what: StringName) -> void:
+	match what:
+		&"speed":
+			if panel != null:
+				panel.show_speed(actions.speed)
+		&"frame_color":
+			view.set_frame_color(actions.frame_color)
+	_refresh_menu()
+
+
+func _on_asked(what: StringName) -> void:
+	match what:
+		&"feed":
+			farm.feed()  # does nothing with max_piles already out
+		&"clean":
+			farm.clean()
+		&"new_farm":
+			new_farm_box.open(Rect2i(win.position, win.size))
+		&"quit":
+			_quit()
 
 
 func _quit() -> void:

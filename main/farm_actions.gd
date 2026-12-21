@@ -1,0 +1,59 @@
+class_name FarmActions
+extends RefCounted
+## What the user can choose or ask for (design §6), in one place, so the
+## right-click menu, the tray menu, the base buttons, the debug panel and later
+## the control panel (§6.1) all do the same thing. main.gd listens and does the
+## work. Nothing here touches a window. Choices reset on restart until
+## settings.cfg (Phase 4 step 2).
+
+## A choice changed: &"speed", &"px", &"frame_color", &"on_top" or &"shown".
+signal changed(what: StringName)
+## Do something once: &"feed", &"clean", &"new_farm" (asks first) or &"quit".
+signal asked(what: StringName)
+
+const SPEEDS: Array[int] = [1, 2, 5, 10]
+const SIZES: Array[int] = [2, 3, 4]  # window pixels per art pixel
+const FRAME_COLORS: Array[StringName] = [
+	&"green", &"red", &"blue", &"yellow", &"purple", &"black", &"white"]
+
+var speed := 1
+var px := 4
+var frame_color: StringName = &"green"
+var on_top := true
+var shown := true
+
+
+## Any speed from 1 up: the debug panel goes past the menu's 10x.
+func set_speed(s: int) -> void:
+	if s >= 1:
+		_choose(&"speed", s)
+
+
+func set_px(p: int) -> void:
+	if p in SIZES:
+		_choose(&"px", p)
+
+
+func set_frame_color(color: StringName) -> void:
+	if color in FRAME_COLORS:
+		_choose(&"frame_color", color)
+
+
+func set_on_top(on: bool) -> void:
+	_choose(&"on_top", on)
+
+
+func set_shown(on: bool) -> void:
+	_choose(&"shown", on)
+
+
+func ask(what: StringName) -> void:
+	asked.emit(what)
+
+
+## Picking what's already chosen does nothing.
+func _choose(what: StringName, value: Variant) -> void:
+	if get(what) == value:
+		return
+	set(what, value)
+	changed.emit(what)

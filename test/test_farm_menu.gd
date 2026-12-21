@@ -1,0 +1,86 @@
+extends GutTest
+## The menu itself (Phase 4 step 1, design §6): its items in order, the gray
+## ones, check marks, and that picking an item reaches FarmActions.
+## Size, Always on top and Hide/Show join when they work (pieces 3 and 4).
+
+var farm: Farm
+var actions: FarmActions
+var menu: PopupMenu
+
+
+func before_each() -> void:
+	farm = Farm.new(5, TuningValues.new())
+	actions = FarmActions.new()
+	watch_signals(actions)
+	menu = FarmMenu.build(actions)
+	add_child_autofree(menu)
+	FarmMenu.refresh(menu, actions, farm)
+
+
+func _texts(m: PopupMenu) -> Array:
+	var out := []
+	for i in m.item_count:
+		out.append("-" if m.is_item_separator(i) else m.get_item_text(i))
+	return out
+
+
+func _checked(m: PopupMenu) -> Array:
+	return range(m.item_count).filter(func(i: int) -> bool: return m.is_item_checked(i)).map(
+			func(i: int) -> String: return m.get_item_text(i))
+
+
+func _submenu(text: String) -> PopupMenu:
+	for i in menu.item_count:
+		if menu.get_item_text(i) == text:
+			return menu.get_item_submenu_node(i)
+	return null
+
+
+func test_items_in_design_order() -> void:
+	assert_eq(_texts(menu), ["6 ants", "-", "Feed", "Clean", "-", "Speed", "Frame color", "-",
+			"New farm…", "-", "Start with Windows", "Quit"])
+	assert_eq(_texts(_submenu("Speed")), ["1x", "2x", "5x", "10x"])
+	assert_eq(_texts(_submenu("Frame color")),
+			["Green", "Red", "Blue", "Yellow", "Purple", "Black", "White"])
+
+
+func test_only_the_status_line_and_start_with_windows_are_gray() -> void:
+	var gray := range(menu.item_count).filter(func(i: int) -> bool:
+		return menu.is_item_disabled(i) and not menu.is_item_separator(i)).map(
+				func(i: int) -> String: return menu.get_item_text(i))
+	assert_eq(gray, ["6 ants", "Start with Windows"])
+	assert_eq(_checked(menu), [], "Start with Windows is off")
+
+
+func test_checks_follow_the_choices() -> void:
+	assert_eq(_checked(_submenu("Speed")), ["1x"])
+	assert_eq(_checked(_submenu("Frame color")), ["Green"])
+	actions.set_speed(10)
+	actions.set_frame_color(&"purple")
+	FarmMenu.refresh(menu, actions, farm)
+	assert_eq(_checked(_submenu("Speed")), ["10x"])
+	assert_eq(_checked(_submenu("Frame color")), ["Purple"])
+
+
+func test_the_status_line_follows_the_farm() -> void:
+	farm.add_worker()
+	FarmMenu.refresh(menu, actions, farm)
+	assert_eq(menu.get_item_text(0), "7 ants")
+
+
+func test_clicks_reach_the_actions() -> void:
+	menu.id_pressed.emit(FarmMenu.Id.FEED)
+	assert_signal_emitted_with_parameters(actions, "asked", [&"feed"])
+	_submenu("Speed").id_pressed.emit(FarmMenu.Id.SPEED_5)
+	_submenu("Frame color").id_pressed.emit(FarmMenu.Id.COLOR_RED)
+	assert_eq([actions.speed, actions.frame_color], [5, &"red"])
+	assert_signal_emit_count(actions, "asked", 1)
+
+
+func test_two_menus_show_the_same() -> void:
+	var tray := FarmMenu.build(actions)
+	add_child_autofree(tray)
+	menu.id_pressed.emit(FarmMenu.Id.CLEAN)
+	assert_signal_emit_count(actions, "asked", 1, "one click, one action")
+	FarmMenu.refresh(tray, actions, farm)
+	assert_eq(_texts(tray), _texts(menu))
