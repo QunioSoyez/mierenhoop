@@ -3,7 +3,7 @@ extends RefCounted
 ## The menu (design §6): its items, which ones are checked, and what picking one
 ## does. build() makes a new PopupMenu, so the right-click menu and the tray menu
 ## each get their own copy (Godot hands the tray's menu to Windows). refresh()
-## brings a copy up to date. Always on top and Hide/Show aren't in it yet.
+## brings a copy up to date.
 
 enum Id { STATUS, FEED, CLEAN, SPEED_1, SPEED_2, SPEED_5, SPEED_10,
 	SIZE_SMALL, SIZE_MEDIUM, SIZE_LARGE,
@@ -34,11 +34,13 @@ static func build(actions: FarmActions) -> PopupMenu:
 	_add_choices(m, "Size", SIZE_IDS, actions, func(p: int) -> String: return SIZE_NAMES[p])
 	_add_choices(m, "Frame color", COLOR_IDS, actions,
 			func(c: StringName) -> String: return String(c).capitalize())
+	m.add_check_item("Always on top", Id.ON_TOP)
 	m.add_separator()
 	m.add_item("New farm…", Id.NEW_FARM)
 	m.add_separator()
 	m.add_check_item("Start with Windows", Id.AUTOSTART)
 	m.set_item_disabled(-1, true)  # until the Windows extension (step 4)
+	m.add_item("", Id.SHOW_HIDE)
 	m.add_item("Quit", Id.QUIT)
 	m.id_pressed.connect(func(id: int) -> void: pick(id, actions))
 	return m
@@ -55,7 +57,7 @@ static func _add_choices(m: PopupMenu, title: String, ids: Dictionary, actions: 
 	m.add_submenu_node_item(title, sub)
 
 
-## Brings the status line and check marks up to date.
+## Brings the status line, check marks and Hide/Show up to date.
 static func refresh(m: PopupMenu, actions: FarmActions, farm: Farm) -> void:
 	for i in m.item_count:
 		var sub := m.get_item_submenu_node(i)
@@ -63,8 +65,12 @@ static func refresh(m: PopupMenu, actions: FarmActions, farm: Farm) -> void:
 			refresh(sub, actions, farm)
 		elif m.is_item_checkable(i):
 			m.set_item_checked(i, is_checked(m.get_item_id(i), actions))
-		elif m.get_item_id(i) == Id.STATUS and not m.is_item_separator(i):
+		elif m.is_item_separator(i):
+			continue
+		elif m.get_item_id(i) == Id.STATUS:
 			m.set_item_text(i, FarmStatus.text(farm))
+		elif m.get_item_id(i) == Id.SHOW_HIDE:
+			m.set_item_text(i, "Hide farm" if actions.shown else "Show farm")
 
 
 ## True when item `id` has its check mark. A debug speed over 10x checks none.

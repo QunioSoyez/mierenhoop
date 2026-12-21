@@ -1,7 +1,6 @@
 extends GutTest
 ## The menu itself (Phase 4 step 1, design §6): its items in order, the gray
 ## ones, check marks, and that picking an item reaches FarmActions.
-## Always on top and Hide/Show join when they work (piece 4).
 
 var farm: Farm
 var actions: FarmActions
@@ -37,8 +36,8 @@ func _submenu(text: String) -> PopupMenu:
 
 
 func test_items_in_design_order() -> void:
-	assert_eq(_texts(menu), ["6 ants", "-", "Feed", "Clean", "-", "Speed", "Size", "Frame color", "-",
-			"New farm…", "-", "Start with Windows", "Quit"])
+	assert_eq(_texts(menu), ["6 ants", "-", "Feed", "Clean", "-", "Speed", "Size", "Frame color",
+			"Always on top", "-", "New farm…", "-", "Start with Windows", "Hide farm", "Quit"])
 	assert_eq(_texts(_submenu("Speed")), ["1x", "2x", "5x", "10x"])
 	assert_eq(_texts(_submenu("Size")), ["Small", "Medium", "Large"])
 	assert_eq(_texts(_submenu("Frame color")),
@@ -50,7 +49,7 @@ func test_only_the_status_line_and_start_with_windows_are_gray() -> void:
 		return menu.is_item_disabled(i) and not menu.is_item_separator(i)).map(
 				func(i: int) -> String: return menu.get_item_text(i))
 	assert_eq(gray, ["6 ants", "Start with Windows"])
-	assert_eq(_checked(menu), [], "Start with Windows is off")
+	assert_eq(_checked(menu), ["Always on top"], "Start with Windows is off")
 
 
 func test_checks_follow_the_choices() -> void:
@@ -64,6 +63,17 @@ func test_checks_follow_the_choices() -> void:
 	assert_eq(_checked(_submenu("Speed")), ["10x"])
 	assert_eq(_checked(_submenu("Size")), ["Small"])
 	assert_eq(_checked(_submenu("Frame color")), ["Purple"])
+
+
+func test_on_top_and_hide_follow() -> void:
+	menu.id_pressed.emit(FarmMenu.Id.ON_TOP)
+	menu.id_pressed.emit(FarmMenu.Id.SHOW_HIDE)
+	FarmMenu.refresh(menu, actions, farm)
+	assert_eq(_checked(menu), [])
+	assert_true("Show farm" in _texts(menu) and not "Hide farm" in _texts(menu))
+	menu.id_pressed.emit(FarmMenu.Id.SHOW_HIDE)
+	FarmMenu.refresh(menu, actions, farm)
+	assert_true("Hide farm" in _texts(menu) and not "Show farm" in _texts(menu))
 
 
 func test_the_status_line_follows_the_farm() -> void:

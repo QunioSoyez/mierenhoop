@@ -11,10 +11,15 @@ extends Node
 ## also open the debug panel beside the farm.
 ## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
 ## runs slower than asked instead of the window stuttering (the panel shows the
-## real speed). The tray and the on-top switch come next (Phase 4 step 1);
-## the switch will go through the Windows extension, never Godot's setting.
+## real speed).
+## Tray icon: left-click shows the farm and brings it to the front, right-click
+## opens the same menu. Windows draws that one, and the farm stands still while
+## it's open. A hidden farm keeps running.
+## Always on top never goes through Godot's setting (it freezes the window): see
+## OnTopSwitch. set_topmost.ps1 makes the change until the Windows extension.
 
 const STEP_BUDGET_MS := 20.0
+const TRAY_ICON := preload("res://art/ui/tray_icon.png")  # tools/art/make_tray_icon.py
 const MENU_REFRESH := 0.5  # seconds between menu updates (its status line)
 
 var farm: Farm
@@ -23,7 +28,11 @@ var win: Window
 var actions := FarmActions.new()
 var tuning: TuningValues
 var menu: PopupMenu
+var tray: StatusIndicator
+var tray_menu: PopupMenu
 var new_farm_box: NewFarmBox
+var on_top_switch := OnTopSwitch.new(_start_on_top_call, _on_top_call_running)
+var _on_top_call := {}  # the running PowerShell helper (stdio, stderr, pid)
 var _menu_t := 0.0
 var buttons := BaseButtons.new()
 var panel: DebugPanel  # dev runs only, else null
@@ -42,6 +51,7 @@ func _ready() -> void:
 	actions.changed.connect(_on_changed)
 	actions.asked.connect(_on_asked)
 	_make_window()
+	_make_tray()
 	if OS.is_debug_build():
 		_make_panel()
 	new_farm(randi())
@@ -77,6 +87,8 @@ func _process(delta: float) -> void:
 			_dragging = false
 	if win.size != FarmView.ART * actions.px and win.mode == Window.MODE_WINDOWED:
 		_apply_size()  # Windows may resize it on a monitor with another scale
+	if win.visible and OS.get_name() == "Windows":
+		on_top_switch.update(_hwnd(win), actions.on_top)
 
 
 ## Advances the farm within the per-frame budget and keeps the averages the
@@ -150,7 +162,8 @@ func _make_window() -> void:
 ## Size picked: the farm keeps its middle, then moves fully onto its screen.
 func _change_size() -> void:
 	var before := Rect2i(win.position, win.size)
-	var area := DisplayServer.screen_get_usable_rect(win.current_screen)
+	var area := DisplayServer.screen_get_usable_rect(
+			DisplayServer.get_screen_from_rect(Rect2(before)))  # (works while hidden too)
 	_apply_size()
 	win.position = WindowPlace.over(before, win.size, area)
 
@@ -208,8 +221,60 @@ func _left_down_over_window() -> bool:
 	return Rect2i(win.position, win.size).has_point(DisplayServer.mouse_get_position())
 
 
+# --- tray, hide and show ---------------------------------------------------
+
+func _make_tray() -> void:
+	tray_menu = FarmMenu.build(actions)
+	add_child(tray_menu)
+	tray = StatusIndicator.new()
+	tray.tooltip = "Mierenhoop"
+	tray.icon = TRAY_ICON
+	add_child(tray)
+	tray.menu = tray.get_path_to(tray_menu)
+	tray.pressed.connect(_on_tray_pressed)
+
+
+func _on_tray_pressed(button: int, _at: Vector2i) -> void:
+	if button != MOUSE_BUTTON_LEFT:
+		return
+	if actions.shown:
+		_bring_to_front()
+	else:
+		actions.set_shown(true)
+
+
+func _show_or_hide() -> void:
+	if actions.shown:
+		win.show()  # Godot makes a new window, on top
+		on_top_switch.godot_put_it_on_top()
+		_bring_to_front()
+	else:
+		_dragging = false
+		buttons.cancel()
+		menu.hide()
+		new_farm_box.hide()
+		win.hide()
+
+
+func _bring_to_front() -> void:
+	if win.mode == Window.MODE_MINIMIZED:
+		win.mode = Window.MODE_WINDOWED
+		on_top_switch.godot_put_it_on_top()
+	win.grab_focus()
+
+
+## Not waited for: the helper calls into our window, which must keep answering.
+func _start_on_top_call(hwnd: int, on: bool) -> void:
+	_on_top_call = _run_ps1("set_topmost.ps1", ["-Hwnd", str(hwnd), "-Mode", "on" if on else "off"])
+
+
+func _on_top_call_running() -> bool:
+	return not _on_top_call.is_empty() and OS.is_process_running(_on_top_call.pid)
+
+
 func _refresh_menu() -> void:
 	FarmMenu.refresh(menu, actions, farm)
+	FarmMenu.refresh(tray_menu, actions, farm)
 
 
 # --- actions ---------------------------------------------------------------
@@ -224,6 +289,8 @@ func _on_changed(what: StringName) -> void:
 			_change_size()
 		&"frame_color":
 			view.set_frame_color(actions.frame_color)
+		&"shown":
+			_show_or_hide.call_deferred()  # not while its own menu is still closing
 	_refresh_menu()
 
 
@@ -255,9 +322,19 @@ func _tuck_root_window() -> void:
 	# No taskbar button or Alt+Tab entry for the main window. Phase 4 moves this
 	# into the Windows extension. Not waited for: the helper calls into our
 	# window, which must keep answering.
-	var hwnd := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, root.get_window_id())
-	var ps1 := ProjectSettings.globalize_path("res://main/set_tool_window.ps1")
-	var p := OS.execute_with_pipe("powershell.exe", PackedStringArray(["-NoProfile",
-		"-ExecutionPolicy", "Bypass", "-File", ps1, "-Hwnd", str(hwnd)]), false)
+	_run_ps1("set_tool_window.ps1", ["-Hwnd", str(_hwnd(root))])
+
+
+func _hwnd(w: Window) -> int:
+	return DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, w.get_window_id())
+
+
+## Starts a PowerShell helper from main/ and doesn't wait for it.
+func _run_ps1(script: String, args: Array[String]) -> Dictionary:
+	var all := PackedStringArray(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+			ProjectSettings.globalize_path("res://main/" + script)])
+	all.append_array(PackedStringArray(args))
+	var p := OS.execute_with_pipe("powershell.exe", all, false)
 	if p.is_empty():
-		push_warning("Couldn't start set_tool_window.ps1; the main window may show in the taskbar.")
+		push_warning("Couldn't start %s." % script)
+	return p
