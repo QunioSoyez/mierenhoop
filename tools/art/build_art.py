@@ -19,6 +19,7 @@ import make_ants  # noqa: E402
 import make_buttons  # noqa: E402
 import make_frame  # noqa: E402
 import make_items  # noqa: E402
+import make_panel  # noqa: E402
 import pixel as px  # noqa: E402
 
 
@@ -33,6 +34,7 @@ def main(root, preview=None):
     make_buttons.main(root)
     make_items.main(root)
     make_ants.main(root)
+    make_panel.main(root)
     if preview:
         build_preview.main(root, preview)
         build_ants_preview.main(root, os.path.join(preview, "ants"))

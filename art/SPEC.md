@@ -1,6 +1,6 @@
 # Mierenhoop — Art Spec
 
-> Last updated: December 20, 2026 (v0.2, Phase 3 step 4: ant sprites in the app; §4 matches what was built).
+> Last updated: December 20, 2026 (v0.3, Phase 4 step 1a: control panel art, §9, and the INFO button, §5.2).
 > Design: `mierenhoop-design.md` §4 (what you see) and §5 (how the farm works), in the folder above the repo.
 > All sizes are in **art pixels**. The farm is drawn at **256×176** and shown at exactly **2× (Small), 3× (Medium) or 4× (Large)**. One soil cell = one art pixel.
 > Items marked **(Claude's call)** weren't discussed. Correct any of them.
@@ -70,6 +70,7 @@ Phase 3 only uses green and reddish brown. The rest are wired up in Phase 5.
 | Young | egg `#ffffff`, egg shadow `#e2dccc`, larva `#f2e6c4`, larva shadow `#d8c89c`, fed gut `#8a5a30` |
 | Drone wings | `#dfe8ef`, edge `#b4c4d2` |
 | Button lamps | lit `#ffd84a`, lit glow `#ffb020` (unlit lamps are gray, so they tint) |
+| Control panel | card = larva, its shade and lines = larva shadow, ink = tunnel wall edge (§9) |
 
 ---
 
@@ -165,7 +166,7 @@ Written by `tools\art\make_ants.py` with the sheets. Points are in art pixels fr
 | Top bar | 0-9 | A molded lid with a raised grip in the middle |
 | Sky and scenery | 10-57 | 48 rows inside the glass |
 | Soil | 58-153 | 96 rows |
-| Base | 154-175 | 22 rows: Feed button, MIERENHOOP, Clean button |
+| Base | 154-175 | 22 rows: Feed button, MIERENHOOP, INFO button, Clean button |
 | Sides | 12 px each | Ribbed posts with molded rings |
 
 The see-through corners (12×10) stay, so the window's click shape doesn't change. No side pegs (they'd stick out past the window).
@@ -176,6 +177,7 @@ The see-through corners (12×10) stay, so the window's click shape doesn't chang
 | `art\frame\frame.png` | 256×176 | The whole frame in grays. Glass area and corners see-through |
 | `art\frame\scenery.png` | 232×48 | The scenery cut-out in grays, standing on the soil line. Sky see-through |
 | `art\frame\buttons.png` | 2 rows (Feed, Clean) × 4 frames (off, lit, off pressed, lit pressed), 32×9 each | Gray buttons with a lamp; lit = the lamp glows yellow (fixed lamp colors, dark socket corners). Pressed: shading flipped, face 1 px lower. Feed at (17, 156), Clean at (207, 156) |
+| `art\frame\info_button.png` | 2 frames (up, pressed), 26×9 each | INFO, opens the control panel (§9). The same molded button without a lamp, at (169, 156). Pressed in while the panel is open |
 
 The sky is plain fixed colors drawn by code (a slightly lighter band near the horizon).
 
@@ -223,11 +225,13 @@ mierenhoop-app\
 │  ├─ ramps.json         ← preset ramps (generated, fixable by hand)
 │  ├─ hand_edited.txt    ← files Michael has touched; the scripts never overwrite these
 │  ├─ _source\           ← working files; has a .gdignore so Godot skips it
-│  ├─ frame\  ants\  items\
+│  ├─ frame\  ants\  items\  panel\  ui\
 │  └─ shade_map.gdshader ← the tint shader
 └─ tools\art\            ← Python 3 + Pillow + numpy, as in Duizendpoot
    ├─ pixel.py           ← palette, ramps, image helpers
    ├─ make_frame.py  make_ants.py  make_items.py
+   ├─ make_buttons.py    ← Feed, Clean and INFO
+   ├─ make_panel.py      ← the control panel (§9)
    ├─ rotsprite.py       ← 45° turn for the queen's diagonal frames
    ├─ build_preview.py   ← the 2×/3×/4× PNG mockups for review
    ├─ build_ants_preview.py ← ant close-ups, animated GIFs and a small farm scene
@@ -243,3 +247,32 @@ mierenhoop-app\
 ## 8. Answered in step 4 (Dec 20, 2026)
 - **Diagonal view at 6×3:** works; Michael approved the worker, queen and drone sheets, so 8 directions stay.
 - **A drone's landing glide through a tall mound** (carried over from Phase 2 Round 7): it happens on most landings near a mound, but the drone is drawn in front of the mound, just as ants walking on the surface are, so it reads as flying past the pile, not through it. No change needed unless it looks wrong on Michael's PC.
+
+---
+
+## 9. Control panel (Phase 4 step 1a)
+Design §6.1. Made by `tools\art\make_panel.py`, which has every number below. The panel is **124×154**, flush against the farm's side post (frame rows 11-164). Positions are from the panel's top-left.
+
+| File | Size | What |
+| --- | --- | --- |
+| `art\panel\panel.png` | 2 × 124×154 | The empty panel: opening on the farm's right, then on its left. Card, divider lines and empty bars are in it; text, bar fill and buttons go on top |
+| `art\panel\buttons.png` | 224×66, rows of 11 | See below |
+| `art\panel\font.png` | 37 cells of 5×7 | `A-Z`, `0-9`, `/` in white, each at its cell's left |
+
+**Button rows:** 0 = 1X 2X 5X 10X (25, 26, 26 and 29 wide) · 1 = the same, pressed · 2 = Feed, 3 = Clean (55 wide: off, lit, off pressed, lit pressed, as in `art\frame\buttons.png`) · 4 = Auto-care (112 wide: off, on) · 5 = Auto-care off, held down. Dark lettering on a light face; pressed is light on dark. The chosen speed and Auto-care ON use the pressed look.
+
+**Where they go:** speeds at y 114 from x 6, 2 px apart · Feed (6, 127) · Clean (63, 127) · Auto-care (6, 140).
+
+**Font:** letters are 4 wide, except I and 1 (3) and M, T, V, W, Y (5). 1 px between letters; a space is 2 px plus the usual 1. The shade-map shader ignores draw colors, so draw text **without** that material and color it there: ink `#57391f`, or red `#b42a1c` for alerts.
+
+**Card:** (6, 5), 112×106. Text runs from x 9 to 114 (numbers right-aligned); the second column starts at x 65, and the first column's numbers end at x 58.
+
+| Row (y) | Contents |
+| --- | --- |
+| 9, 19 | Farm age, Colony |
+| 29, 39 | Workers and Drones, Eggs and Larvae |
+| 51, 61 | Food and Dirt, each with a bar |
+| 71 | Status line, centered on the card |
+| 83, 92, 101 | Digging and Cleaning, Nursing and Eating, Foraging and Resting |
+
+**Bars:** the outline is 60×7 at x 35; the inside is 58×5 from (36, y + 1). Stored food `#c8a040`, food on piles `#f0d060`, dirt `#5c5a2a`, or red once dirty. The mark is 3 ink dots on inside rows 1, 3 and 5.

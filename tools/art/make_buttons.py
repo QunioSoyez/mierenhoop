@@ -1,4 +1,4 @@
-"""Feed and Clean buttons for the base (art/SPEC.md §5.2, §5.4).
+"""Feed, Clean and INFO buttons for the base (art/SPEC.md §5.2, §5.4).
 
     python tools/art/make_buttons.py <output root>
 
@@ -6,6 +6,8 @@ Writes <root>/art/frame/buttons.png: 2 rows (Feed, Clean) x 4 frames (off,
 lit, off pressed, lit pressed), each BTN_W x BTN_H. The plastic is in the five
 grays (tinted with the frame color); the lit lamp is in the fixed lamp colors
 (SPEC §3.3), so it never tints. An unlit lamp is gray and tints.
+Also writes <root>/art/frame/info_button.png: INFO, which opens the control
+panel (no lamp), 2 frames (up, pressed), each INFO_W x BTN_H.
 
 Each button is a cap sitting in a molded recess. The lamp is at the outer end
 (Feed's on the left, Clean's on the right), away from MIERENHOOP. Pressed:
@@ -23,6 +25,8 @@ BTN_W, BTN_H = 32, 9
 # rows 155-164; row 155 is its highlight, so buttons start at 156.
 FEED_AT = (17, 156)
 CLEAN_AT = (256 - 17 - BTN_W, 156)
+INFO_W = 26
+INFO_AT = (169, 156)  # between MIERENHOOP and Clean
 
 LETTERS = {  # 3x5 capitals
     "F": ["###", "#..", "##.", "#..", "#.."],
@@ -32,6 +36,8 @@ LETTERS = {  # 3x5 capitals
     "L": ["#..", "#..", "#..", "#..", "###"],
     "A": [".#.", "#.#", "###", "#.#", "#.#"],
     "N": ["#..#", "##.#", "#.##", "#..#", "#..#"],  # 4 wide; a 3-wide N reads as H
+    "I": ["###", ".#.", ".#.", ".#.", "###"],
+    "O": ["###", "#.#", "#.#", "#.#", "###"],
 }
 LAMP = [".##.", "####", "####", ".##."]
 OFF_LAMP = [[-1, 1, 1, -1], [1, 3, 1, 1], [1, 1, 1, 0], [-1, 1, 0, -1]]
@@ -44,19 +50,28 @@ def _word_w(word):
     return sum(len(LETTERS[c][0]) + 1 for c in word) - 1
 
 
-def button(word, lamp_left, lit, pressed):
-    """One frame as an RGBA array (grays + lamp colors)."""
-    g = px.blank(BTN_W, BTN_H)
+def _write(g, x, y, word):
+    for ch in word:
+        for yy, row in enumerate(LETTERS[ch]):
+            for xx, c in enumerate(row):
+                if c == "#":
+                    g[y + yy, x + xx] = 4
+        x += len(LETTERS[ch][0]) + 1
+
+
+def _cap(w, pressed):
+    """An empty button, w wide, as a shade grid: the cap in its recess."""
+    g = px.blank(w, BTN_H)
     # Recess: dark top and left (shadow inside the hole), light bottom and right.
-    for x in range(1, BTN_W - 1):
+    for x in range(1, w - 1):
         g[0, x] = 0
         g[BTN_H - 1, x] = 3
     for y in range(1, BTN_H - 1):
         g[y, 0] = 0
-        g[y, BTN_W - 1] = 3
-    # Cap: rows 1..7, cols 1..28.
+        g[y, w - 1] = 3
+    # Cap: all but the outer ring.
     t, b = 1, BTN_H - 2
-    l, r = 1, BTN_W - 2
+    l, r = 1, w - 2
     for y in range(t, b + 1):
         for x in range(l, r + 1):
             g[y, x] = 2
@@ -72,6 +87,13 @@ def button(word, lamp_left, lit, pressed):
     g[t, r] = 0 if not pressed else 1
     g[b, l] = 0 if pressed else 1
     g[b, r] = 3 if not pressed else 2
+    return g
+
+
+def button(word, lamp_left, lit, pressed):
+    """One frame as an RGBA array (grays + lamp colors)."""
+    g = _cap(BTN_W, pressed)
+    t, l, r = 1, 1, BTN_W - 2
     dy = 1 if pressed else 0
     # Lamp (4x4) at the outer end, word centered in the rest.
     lamp_x = l + 2 if lamp_left else r - 1 - 4
@@ -82,13 +104,7 @@ def button(word, lamp_left, lit, pressed):
         span = (l + 1, lamp_x - 1)
     ww = _word_w(word)
     wx = span[0] + (span[1] - span[0] + 1 - ww) // 2
-    wy = t + 1 + dy
-    for ch in word:
-        for yy, row in enumerate(LETTERS[ch]):
-            for xx, c in enumerate(row):
-                if c == "#":
-                    g[wy + yy, wx + xx] = 4
-        wx += len(LETTERS[ch][0]) + 1
+    _write(g, wx, t + 1 + dy, word)
     if not lit:
         for yy in range(4):
             for xx in range(4):
@@ -117,14 +133,23 @@ def sheet():
     return np.concatenate(rows, axis=0)
 
 
+def info_sheet():
+    frames = []
+    for pressed in (False, True):
+        g = _cap(INFO_W, pressed)
+        _write(g, (INFO_W - _word_w("INFO")) // 2, 3 if pressed else 2, "INFO")
+        frames.append(px.to_gray_rgba(g))
+    return np.concatenate(frames, axis=1)
+
+
 def main(root):
-    rel = "art/frame/buttons.png"
-    if px.skip(root, rel):
-        print("skip (hand edited):", rel)
-        return
-    out = os.path.join(root, rel)
-    px.save_rgba(sheet(), out)
-    print("wrote", out)
+    for rel, make in (("art/frame/buttons.png", sheet), ("art/frame/info_button.png", info_sheet)):
+        if px.skip(root, rel):
+            print("skip (hand edited):", rel)
+            continue
+        out = os.path.join(root, rel)
+        px.save_rgba(make(), out)
+        print("wrote", out)
 
 
 if __name__ == "__main__":
