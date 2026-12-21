@@ -37,7 +37,7 @@ const KEYS := {
 # [farm]
 var art_width := 256
 var art_height := 176
-var scale := 3
+var scale := 4
 var soil_width := 232
 var soil_height := 96
 var max_mound := 15

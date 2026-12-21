@@ -175,7 +175,7 @@ The see-through corners (12×10) stay, so the window's click shape doesn't chang
 | --- | --- | --- |
 | `art\frame\frame.png` | 256×176 | The whole frame in grays. Glass area and corners see-through |
 | `art\frame\scenery.png` | 232×48 | The scenery cut-out in grays, standing on the soil line. Sky see-through |
-| `art\frame\buttons.png` | 2 rows (Feed, Clean) × 2 frames (off, lit) | Gray buttons with a lamp; lit = the lamp glows yellow |
+| `art\frame\buttons.png` | 2 rows (Feed, Clean) × 4 frames (off, lit, off pressed, lit pressed), 32×9 each | Gray buttons with a lamp; lit = the lamp glows yellow (fixed lamp colors, dark socket corners). Pressed: shading flipped, face 1 px lower. Feed at (17, 156), Clean at (207, 156) |
 
 The sky is plain fixed colors drawn by code (a slightly lighter band near the horizon).
 
@@ -189,7 +189,7 @@ Molded in the frame's plastic, like a real ant farm, so it takes the frame color
 Kept clearly different from the photo, which has a house on the left, a windmill and a silo built into the barn. Tallest point about 30 rows, so drones (which loop 20-45 rows up) fly over the top. Mounds pile in front of the scenery and can hide its lower part.
 
 ### 5.4 Base lettering
-"MIERENHOOP" in raised capitals (5×7 font, 1 px gaps, about 59 px wide), centered, shade 4 face with a shade 1 shadow under it, like molded letters. Feed on the left and Clean on the right, about 30×11 each, with 3×5 lettering and a round lamp.
+"MIERENHOOP" in raised capitals (5×7 font, 1 px gaps, about 59 px wide), centered, shade 4 face with a shade 1 shadow under it, like molded letters. Feed on the left and Clean on the right, 32×9 each (rows 156-164, so the plate's highlight row 155 shows above them), with 3×5 lettering (N is 4 wide; a 3-wide N reads as H) and a round 4×4 lamp at the outer end: (o) FEED, CLEAN (o). Lamp steady when lit, no blink. Made by `tools\art\make_buttons.py`; mockups by `build_buttons_preview.py`. Known weak spot: the lit lamp is hard to see on the yellow frame (Phase 5 may give that preset another lamp color).
 
 ---
 

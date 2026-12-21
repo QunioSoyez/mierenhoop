@@ -7,6 +7,8 @@ extends Node2D
 ## from art/ants/ (SPEC §4) drawn on a child layer tinted with the ant color,
 ## between this node and the frame. Soil, tunnel walls, mounds and food follow
 ## art/SPEC.md §6; small items are sprites from art/items/items.png.
+## The Feed and Clean buttons (BaseButtons) are sprites from
+## art/frame/buttons.png on top of the frame, lit when the farm needs them.
 ## Soil is an image that only updates the cells Soil.changed reports; mounds
 ## are a second image that only updates columns whose height changed. Ants are
 ## blended from prev_pos to pos by the farm's step fraction, so they move
@@ -24,6 +26,7 @@ const SOIL_AT := Vector2i(12, 58)
 
 const FRAME_ART := preload("res://art/frame/frame.png")
 const SCENERY_ART := preload("res://art/frame/scenery.png")
+const BUTTONS_ART := preload("res://art/frame/buttons.png")
 const SKY := Color("bfe3f2")
 const ITEMS_ART := preload("res://art/items/items.png")
 ## Frames in items.png (4x4 each), and each item's drawn size: it's drawn with
@@ -89,6 +92,9 @@ var show_jobs := false
 var farm: Farm
 ## Frame and scenery color: a ramp name in art/ramps.json (Phase 4 menu).
 var frame_color: StringName = &"green"
+## Which button is held down, for the pressed look (set by the farm window).
+var buttons: BaseButtons
+var _button_sprites := {}  # &"feed" / &"clean" -> Sprite2D
 var _sky: ColorRect
 var _scenery: Sprite2D
 var _frame: Sprite2D
@@ -146,6 +152,11 @@ func _ready() -> void:
 	_ant_layer.draw.connect(_draw_ant_layer)
 	add_child(_ant_layer)
 	_frame = _art_sprite(FRAME_ART, Vector2.ZERO)
+	for name: StringName in BaseButtons.ROW:
+		var b := _art_sprite(BUTTONS_ART, Vector2(BaseButtons.rect(name).position))
+		b.region_enabled = true
+		_button_sprites[name] = b
+	_update_buttons()
 
 
 ## Picks the frame and scenery color by its ramp name.
@@ -217,6 +228,7 @@ func _process(delta: float) -> void:
 		_soil_dirty = false
 	_update_mounds()
 	_sky.color = SKY.lerp(TROUBLE_SKY, TROUBLE_TINT) if farm.in_trouble() else SKY
+	_update_buttons()
 	if show_plan:
 		_plan_frames -= 1
 		if _plan_frames <= 0:
@@ -224,6 +236,20 @@ func _process(delta: float) -> void:
 			_update_plan()
 	queue_redraw()
 	_ant_layer.queue_redraw()
+
+
+## Shows each button lit or off, pressed or not.
+func _update_buttons() -> void:
+	for name: StringName in _button_sprites:
+		var f := _button_frame(name)
+		var sz := BaseButtons.SIZE
+		_button_sprites[name].region_rect = Rect2(f * sz.x, BaseButtons.ROW[name] * sz.y, sz.x, sz.y)
+
+
+func _button_frame(name: StringName) -> int:
+	var is_lit := farm != null and BaseButtons.lit(farm, name)
+	var is_pressed := buttons != null and buttons.pressed == name
+	return BaseButtons.frame(is_lit, is_pressed)
 
 
 func _on_soil_changed(cells: Array[Vector2i]) -> void:

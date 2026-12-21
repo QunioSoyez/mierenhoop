@@ -3,6 +3,8 @@ extends Node
 ## corners, plus Godot's main window tucked away (1x1, click-through, no
 ## taskbar button), as in Duizendpoot and the Phase 0 window test.
 ## Drag the frame (not the glass) to move it; right-click for the menu.
+## The Feed and Clean buttons on the base (BaseButtons) click instead of
+## dragging, lit or not; Feed with max_piles out does nothing (design §5.5).
 ## Phase 1: a new random farm every run (the seed is printed), no saving, and
 ## the menu only has Quit. Dev runs also open the debug panel beside the farm.
 ## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
@@ -20,6 +22,7 @@ var px := 3
 var speed := 1
 var tuning: TuningValues
 var menu: PopupMenu
+var buttons := BaseButtons.new()
 var panel: DebugPanel  # dev runs only, else null
 ## Debug panel: press Feed and Clean whenever they light up (checked each frame).
 var auto_care := false
@@ -56,6 +59,8 @@ func _process(delta: float) -> void:
 		if farm.needs_clean():
 			farm.clean()
 	_run_sim(delta)
+	if buttons.pressed != &"" and not _left_down_over_window():
+		buttons.cancel()  # let go outside the window: no click
 	if _dragging:
 		if DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT:
 			win.position = DisplayServer.mouse_get_position() - _grab
@@ -122,6 +127,7 @@ func _make_window() -> void:
 	win.size = FarmView.ART * px
 	win.position = area.position + (area.size - win.size) / 2
 	view = FarmView.new()
+	view.buttons = buttons
 	win.add_child(view)
 	win.window_input.connect(_on_input)
 	win.close_requested.connect(_quit)
@@ -157,15 +163,38 @@ func _outline(s: int) -> PackedVector2Array:
 
 func _on_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
-	if mb == null or not mb.pressed:
+	if mb == null:
+		return
+	if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+		_on_button(buttons.release(mb.position, px))
+		return
+	if not mb.pressed:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
+		if buttons.press(mb.position, px):
+			return  # on Feed or Clean: no drag
 		var glass := FarmView.GLASS
 		if not Rect2(glass.position * px, glass.size * px).has_point(mb.position):
 			_dragging = true
 			_grab = DisplayServer.mouse_get_position() - win.position
 	elif mb.button_index == MOUSE_BUTTON_RIGHT:
 		menu.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
+
+
+## A click on a base button.
+func _on_button(name: StringName) -> void:
+	if name == &"feed":
+		farm.feed()  # does nothing with max_piles already out
+	elif name == &"clean":
+		farm.clean()
+
+
+## True while the left button is down, or the mouse is still over the farm
+## window (its release will come as an input event).
+func _left_down_over_window() -> bool:
+	if DisplayServer.mouse_get_button_state() & MOUSE_BUTTON_MASK_LEFT:
+		return true
+	return Rect2i(win.position, win.size).has_point(DisplayServer.mouse_get_position())
 
 
 func _on_menu(id: int) -> void:
