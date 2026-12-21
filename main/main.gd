@@ -245,7 +245,7 @@ func _on_tray_pressed(button: int, _at: Vector2i) -> void:
 
 func _show_or_hide() -> void:
 	if actions.shown:
-		win.show()  # Godot makes a new window, on top
+		show_again(win)
 		on_top_switch.godot_put_it_on_top()
 		_bring_to_front()
 	else:
@@ -256,9 +256,18 @@ func _show_or_hide() -> void:
 		win.hide()
 
 
+## Shows `w`, also from minimized. Not by setting its mode while it's on screen:
+## Godot then marks a borderless window invisible in Windows, and only a
+## see-through outline comes back. Hiding first makes a new window, on top.
+static func show_again(w: Window) -> void:
+	w.hide()
+	w.mode = Window.MODE_WINDOWED  # else it would be made minimized again
+	w.show()
+
+
 func _bring_to_front() -> void:
 	if win.mode == Window.MODE_MINIMIZED:
-		win.mode = Window.MODE_WINDOWED
+		show_again(win)
 		on_top_switch.godot_put_it_on_top()
 	win.grab_focus()
 
