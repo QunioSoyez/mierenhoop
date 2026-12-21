@@ -25,6 +25,7 @@ var _seed: LineEdit
 var _speed_buttons := {}  # speed -> Button
 var _feed: Button
 var _clean: Button
+var auto_care_box: CheckBox
 var _t := 0.0
 ## Filled in by main.gd each frame.
 var asked_speed := 1
@@ -82,8 +83,8 @@ func _init(v: FarmView) -> void:
 	row.add_child(_clean)
 	row.add_child(_button("+5 bodies", func() -> void: bodies_asked.emit(5)))
 	box.add_child(row)
-	var auto := _check("Auto-care (off = neglect)", func(on: bool) -> void: auto_care_toggled.emit(on))
-	box.add_child(auto)
+	auto_care_box = _check("Auto-care (off = neglect)", func(on: bool) -> void: auto_care_toggled.emit(on))
+	box.add_child(auto_care_box)
 	box.add_child(HSeparator.new())
 	box.add_child(_check("Show tunnel plan", func(on: bool) -> void: view.show_plan = on))
 	box.add_child(_check("Show jobs", func(on: bool) -> void: view.show_jobs = on))
@@ -93,6 +94,11 @@ func show_speed(s: int) -> void:
 	asked_speed = s
 	if _speed_buttons.has(s):
 		_speed_buttons[s].button_pressed = true
+
+
+## Matches the box to the shared choice, whoever changed it.
+func show_auto_care(on: bool) -> void:
+	auto_care_box.set_pressed_no_signal(on)
 
 
 func show_seed(s: int) -> void:

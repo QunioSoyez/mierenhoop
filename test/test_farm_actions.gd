@@ -115,3 +115,26 @@ func test_the_gray_items_do_nothing() -> void:
 	FarmMenu.pick(FarmMenu.Id.AUTOSTART, actions)
 	assert_signal_not_emitted(actions, "asked")
 	assert_signal_not_emitted(actions, "changed")
+
+
+func test_auto_care_and_the_panel_start_off_and_signal_once() -> void:
+	assert_eq([actions.auto_care, actions.panel_open], [false, false])
+	actions.set_auto_care(true)
+	actions.set_auto_care(true)
+	assert_signal_emit_count(actions, "changed", 1)
+	assert_signal_emitted_with_parameters(actions, "changed", [&"auto_care"])
+	actions.set_panel_open(true)
+	actions.set_panel_open(true)
+	assert_signal_emit_count(actions, "changed", 2)
+	assert_signal_emitted_with_parameters(actions, "changed", [&"panel_open"])
+	assert_eq([actions.auto_care, actions.panel_open], [true, true])
+
+
+func test_the_debug_panels_auto_care_box_follows_without_asking_again() -> void:
+	var debug: DebugPanel = autofree(DebugPanel.new(autofree(FarmView.new())))
+	watch_signals(debug)
+	debug.show_auto_care(true)
+	assert_true(debug.auto_care_box.button_pressed)
+	assert_signal_not_emitted(debug, "auto_care_toggled")
+	debug.auto_care_box.button_pressed = false
+	assert_signal_emitted_with_parameters(debug, "auto_care_toggled", [false])

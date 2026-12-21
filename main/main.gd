@@ -36,8 +36,6 @@ var _on_top_call := {}  # the running PowerShell helper (stdio, stderr, pid)
 var _menu_t := 0.0
 var buttons := BaseButtons.new()
 var panel: DebugPanel  # dev runs only, else null
-## Debug panel: press Feed and Clean whenever they light up (checked each frame).
-var auto_care := false
 var _step_ms := 0.05  # recent average time per step
 var _actual := 1.0  # recent average real speed
 var _dragging := false
@@ -68,7 +66,7 @@ func new_farm(seed_value: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if auto_care:
+	if actions.auto_care:
 		if farm.needs_feed():
 			farm.feed()
 		if farm.needs_clean():
@@ -117,9 +115,10 @@ func _make_panel() -> void:
 	panel.feed_asked.connect(actions.ask.bind(&"feed"))
 	panel.clean_asked.connect(actions.ask.bind(&"clean"))
 	panel.bodies_asked.connect(_add_bodies)
-	panel.auto_care_toggled.connect(func(on: bool) -> void: auto_care = on)
+	panel.auto_care_toggled.connect(actions.set_auto_care)
 	add_child(panel)
 	panel.show_speed(actions.speed)
+	panel.show_auto_care(actions.auto_care)
 	panel.position = win.position + Vector2i(win.size.x + 12, 0)
 
 
@@ -294,6 +293,9 @@ func _on_changed(what: StringName) -> void:
 		&"speed":
 			if panel != null:
 				panel.show_speed(actions.speed)
+		&"auto_care":
+			if panel != null:
+				panel.show_auto_care(actions.auto_care)
 		&"px":
 			_change_size()
 		&"frame_color":

@@ -47,3 +47,57 @@ func test_too_big_for_the_screen_shows_the_top_left() -> void:
 func test_no_screen_known_just_centers() -> void:
 	var farm := Rect2i(Vector2i(300, 100), MEDIUM)
 	assert_eq(_place(farm, SMALL, Rect2i()).get_center(), farm.get_center())
+
+
+# --- the control panel beside the farm (step 1a) ---------------------------
+
+const WIDE := Rect2i(2400, 0, 1920, 1020)  # Michael's primary screen, usable part
+const PANEL := 496  # the panel's width at Large
+
+
+func _farm_at(x: int) -> Rect2i:
+	return Rect2i(Vector2i(x, 100), LARGE)
+
+
+func test_panel_opens_right_when_it_fits() -> void:
+	assert_eq(WindowPlace.beside(_farm_at(2400), PANEL, WIDE), 1)
+	assert_eq(WindowPlace.beside(_farm_at(2800), PANEL, WIDE), 1, "exactly fits")
+
+
+func test_panel_opens_left_near_the_right_edge() -> void:
+	assert_eq(WindowPlace.beside(_farm_at(4320 - LARGE.x), PANEL, WIDE), -1)
+	assert_eq(WindowPlace.beside(_farm_at(3700), PANEL, WIDE), -1, "farm hanging off the edge")
+
+
+func test_panel_takes_the_roomier_side_when_neither_fits() -> void:
+	assert_eq(WindowPlace.beside(_farm_at(2848), PANEL, WIDE), 1, "centered: right")
+	assert_eq(WindowPlace.beside(_farm_at(2840), PANEL, WIDE), 1)
+	assert_eq(WindowPlace.beside(_farm_at(2860), PANEL, WIDE), -1)
+
+
+func test_panel_on_a_screen_left_of_the_primary() -> void:
+	var left := Rect2i(-2400, 0, 2400, 1290)
+	assert_eq(WindowPlace.beside(_farm_at(-2400), PANEL, left), 1)
+	assert_eq(WindowPlace.beside(_farm_at(-LARGE.x), PANEL, left), -1)
+
+
+func test_farm_makes_room_only_when_neither_side_fits() -> void:
+	for x: int in [2400, 2800, 4320 - LARGE.x]:
+		assert_eq(WindowPlace.make_room(_farm_at(x), PANEL, WIDE), Vector2i(x, 100), str(x))
+	assert_eq(WindowPlace.make_room(_farm_at(2848), PANEL, WIDE), Vector2i(2800, 100), "48 px over")
+	assert_eq(WindowPlace.make_room(_farm_at(2860), PANEL, WIDE), Vector2i(2896, 100))
+
+
+func test_after_making_room_the_panel_fits_on_the_same_side() -> void:
+	for x in range(2801, 2896):
+		var side := WindowPlace.beside(_farm_at(x), PANEL, WIDE)
+		var farm := Rect2i(WindowPlace.make_room(_farm_at(x), PANEL, WIDE), LARGE)
+		assert_eq(WindowPlace.beside(farm, PANEL, WIDE), side)
+		var from := farm.end.x if side == 1 else farm.position.x - PANEL
+		assert_true(from >= WIDE.position.x and from + PANEL <= WIDE.end.x, str(x))
+
+
+func test_farm_stays_put_when_both_are_wider_than_the_screen() -> void:
+	var narrow := Rect2i(0, 0, 1400, 900)
+	assert_eq(WindowPlace.make_room(_farm_at(200), PANEL, narrow), Vector2i(200, 100))
+	assert_eq(WindowPlace.make_room(_farm_at(200), PANEL, Rect2i()), Vector2i(200, 100), "no screen known")

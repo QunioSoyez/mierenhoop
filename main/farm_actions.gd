@@ -1,12 +1,13 @@
 class_name FarmActions
 extends RefCounted
 ## What the user can choose or ask for (design §6), in one place, so the
-## right-click menu, the tray menu, the base buttons, the debug panel and later
-## the control panel (§6.1) all do the same thing. main.gd listens and does the
+## right-click menu, the tray menu, the base buttons, the debug panel and the
+## control panel (§6.1) all do the same thing. main.gd listens and does the
 ## work. Nothing here touches a window. Choices reset on restart until
 ## settings.cfg (Phase 4 step 2).
 
-## A choice changed: &"speed", &"px", &"frame_color", &"on_top" or &"shown".
+## A choice changed: &"speed", &"px", &"frame_color", &"on_top", &"shown",
+## &"auto_care" or &"panel_open".
 signal changed(what: StringName)
 ## Do something once: &"feed", &"clean", &"new_farm" (asks first) or &"quit".
 signal asked(what: StringName)
@@ -21,6 +22,9 @@ var px := 4
 var frame_color: StringName = &"green"
 var on_top := true
 var shown := true
+## The farm presses Feed and Clean itself whenever they light up.
+var auto_care := false
+var panel_open := false
 
 
 ## Any speed from 1 up: the debug panel goes past the menu's 10x.
@@ -45,6 +49,14 @@ func set_on_top(on: bool) -> void:
 
 func set_shown(on: bool) -> void:
 	_choose(&"shown", on)
+
+
+func set_auto_care(on: bool) -> void:
+	_choose(&"auto_care", on)
+
+
+func set_panel_open(on: bool) -> void:
+	_choose(&"panel_open", on)
 
 
 func ask(what: StringName) -> void:

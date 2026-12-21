@@ -12,3 +12,25 @@ static func over(on: Rect2i, size: Vector2i, area: Rect2i) -> Vector2i:
 	if not area.has_area():
 		return at
 	return at.clamp(area.position, (area.end - size).max(area.position))
+
+
+## Which side of `farm` a panel `width` wide opens on: 1 = right, if it fits in
+## `area` there; else -1 = left; the roomier side if neither fits.
+static func beside(farm: Rect2i, width: int, area: Rect2i) -> int:
+	var right := area.end.x - farm.end.x
+	var left := farm.position.x - area.position.x
+	return 1 if right >= width or (left < width and right >= left) else -1
+
+
+## Top-left corner for `farm` so the panel fits beside it on that side: where
+## it is if there's room, else moved over just enough. Unchanged if the two
+## together are wider than `area`.
+static func make_room(farm: Rect2i, width: int, area: Rect2i) -> Vector2i:
+	var at := farm.position
+	if farm.size.x + width > area.size.x:
+		return at
+	if beside(farm, width, area) == 1:
+		at.x = mini(at.x, area.end.x - width - farm.size.x)
+	else:
+		at.x = maxi(at.x, area.position.x + width)
+	return at
