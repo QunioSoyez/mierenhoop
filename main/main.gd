@@ -7,8 +7,9 @@ extends Node
 ## dragging, lit or not; Feed with max_piles out does nothing (design §5.5).
 ## INFO opens the control panel (PanelWindow), a second window tied to the farm.
 ## Every choice and request (menus, buttons, both panels) goes through FarmActions; _on_changed() and _on_asked() do the work.
-## A new random farm every run (the seed is printed) and no saving yet. Dev runs
-## also open the debug panel beside the farm.
+## The choices and the farm's place are remembered in settings.cfg (SettingsFile).
+## The farm itself isn't saved yet: a new random one every run (the seed is
+## printed). Dev runs also open the debug panel beside the farm.
 ## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
 ## runs slower than asked instead of the window stuttering (the panel shows the
 ## real speed).
@@ -27,6 +28,8 @@ var view: FarmView
 var win: Window
 var actions := FarmActions.new()
 var tuning: TuningValues
+var settings: SettingsFile
+var _place: Vector2i  # where the farm was last noted for the settings
 var menu: PopupMenu
 var tray: StatusIndicator
 var tray_menu: PopupMenu
@@ -47,6 +50,8 @@ func _ready() -> void:
 	Engine.max_fps = 30
 	tuning = TuningValues.from_file("res://tuning.cfg")
 	actions.px = clampi(tuning.scale, 2, 4)
+	settings = SettingsFile.new(_settings_path())
+	settings.load_into(actions)
 	actions.changed.connect(_on_changed)
 	actions.asked.connect(_on_asked)
 	_make_window()
@@ -54,7 +59,23 @@ func _ready() -> void:
 	if OS.is_debug_build():
 		_make_panel()
 	new_farm(randi())
+	_show_loaded()
 	_tuck_root_window.call_deferred()
+
+
+func _settings_path() -> String:
+	return "user://settings.cfg"
+
+
+## The loaded choices that aren't already in how the windows were made. Always
+## on top isn't here: OnTopSwitch sees the difference by itself.
+func _show_loaded() -> void:
+	_show_frame_color()
+	view.panel_open = actions.panel_open
+	control_panel.farm_shown()
+	if panel != null:
+		_place_panel()
+	_place = win.position
 
 
 ## Replaces the farm with a new one from `seed_value`.
@@ -88,6 +109,8 @@ func _process(delta: float) -> void:
 	if win.size != FarmView.ART * actions.px and win.mode == Window.MODE_WINDOWED:
 		_apply_size()  # Windows may resize it on a monitor with another scale
 	control_panel.update(delta)
+	_note_place()
+	settings.update(delta)
 	if win.visible and OS.get_name() == "Windows":
 		on_top_switch.update(_hwnd(win), actions.on_top)
 
@@ -122,7 +145,17 @@ func _make_panel() -> void:
 	add_child(panel)
 	panel.show_speed(actions.speed)
 	panel.show_auto_care(actions.auto_care)
-	panel.position = win.position + Vector2i(win.size.x + 12, 0)
+
+
+## Beside the farm and its control panel, on the side with room.
+func _place_panel() -> void:
+	const GAP := 12
+	var both := Rect2i(win.position, win.size)
+	if control_panel.visible:
+		both = both.merge(Rect2i(control_panel.position, control_panel.size))
+	var size := Vector2i(panel.get_contents_minimum_size()).max(panel.size)
+	var right := WindowPlace.beside(both, size.x + GAP, _screen_under(both)) == 1
+	panel.position = Vector2i(both.end.x + GAP if right else both.position.x - GAP - size.x, both.position.y)
 
 
 ## Debug panel: `n` worker bodies at random surface spots outside the waste
@@ -143,10 +176,12 @@ func _make_window() -> void:
 	win.transparent_bg = true
 	win.unresizable = true
 	win.always_on_top = true  # set once at start; never flipped through Godot
-	var area := DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
 	win.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
 	win.size = FarmView.ART * actions.px
-	win.position = area.position + (area.size - win.size) / 2
+	if settings.has_position:
+		win.position = WindowPlace.restored(settings.position, win.size, _screens(), _primary())
+	else:
+		win.position = WindowPlace.over(_primary(), win.size, _primary())
 	view = FarmView.new()
 	view.buttons = buttons
 	win.add_child(view)
@@ -154,6 +189,7 @@ func _make_window() -> void:
 	win.close_requested.connect(_quit)
 	add_child(win)
 	control_panel = PanelWindow.new(win, actions)
+	control_panel.screen_under = _screen_under
 	control_panel.put_up.connect(on_top_switch.godot_put_it_on_top)
 	control_panel.drag_started.connect(_start_drag)
 	control_panel.menu_asked.connect(_open_menu)
@@ -166,11 +202,37 @@ func _make_window() -> void:
 	_apply_size()
 
 
+## The usable part of every screen.
+func _screens() -> Array[Rect2i]:
+	var all: Array[Rect2i] = []
+	for i in DisplayServer.get_screen_count():
+		all.append(DisplayServer.screen_get_usable_rect(i))
+	return all
+
+
+func _screen_under(window: Rect2i) -> Rect2i:
+	return WindowPlace.screen_under(window)
+
+
+func _primary() -> Rect2i:
+	return DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen())
+
+
+## Remembers where the farm is once it has moved. Not halfway a drag, and not
+## while hidden or minimized (Windows parks it far off screen). A farm brought
+## back from a missing monitor keeps its old place in the file until it moves.
+func _note_place() -> void:
+	if _dragging or not win.visible or win.mode != Window.MODE_WINDOWED or win.position == _place:
+		return
+	_place = win.position
+	settings.note_position(_place)
+
+
 ## Size picked: the farm keeps its middle, then moves fully onto its screen, and
 ## over a bit more if the control panel needs the room.
 func _change_size() -> void:
 	var before := Rect2i(win.position, win.size)
-	var area := WindowPlace.screen_under(before)
+	var area := _screen_under(before)
 	_apply_size()
 	win.position = WindowPlace.over(before, win.size, area)
 	control_panel.change_size()
@@ -318,14 +380,19 @@ func _on_changed(what: StringName) -> void:
 		&"px":
 			_change_size()
 		&"frame_color":
-			view.set_frame_color(actions.frame_color)
-			control_panel.view.set_frame_color(actions.frame_color)
+			_show_frame_color()
 		&"panel_open":
 			view.panel_open = actions.panel_open
 			control_panel.open_or_close()
 		&"shown":
 			_show_or_hide.call_deferred()  # not while its own menu is still closing
+	settings.note(what, actions.get(what))
 	_refresh_menu()
+
+
+func _show_frame_color() -> void:
+	view.set_frame_color(actions.frame_color)
+	control_panel.view.set_frame_color(actions.frame_color)
 
 
 func _on_asked(what: StringName) -> void:
@@ -341,7 +408,14 @@ func _on_asked(what: StringName) -> void:
 
 
 func _quit() -> void:
+	_save_on_quit()
 	get_tree().quit()
+
+
+func _save_on_quit() -> void:
+	_dragging = false
+	_note_place()
+	settings.save_now()
 
 
 # --- main window (from Duizendpoot) ----------------------------------------
@@ -350,7 +424,7 @@ func _tuck_root_window() -> void:
 	var root := get_window()
 	root.mouse_passthrough = true
 	root.size = Vector2i(1, 1)
-	root.position = DisplayServer.screen_get_usable_rect(DisplayServer.get_primary_screen()).position
+	root.position = _primary().position
 	if OS.get_name() != "Windows":
 		return
 	# No taskbar button or Alt+Tab entry for the main window. Phase 4 moves this

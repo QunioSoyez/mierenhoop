@@ -3,8 +3,8 @@ extends RefCounted
 ## What the user can choose or ask for (design §6), in one place, so the
 ## right-click menu, the tray menu, the base buttons, the debug panel and the
 ## control panel (§6.1) all do the same thing. main.gd listens and does the
-## work. Nothing here touches a window. Choices reset on restart until
-## settings.cfg (Phase 4 step 2).
+## work. Nothing here touches a window or a file; main.gd has SettingsFile
+## remember the choices.
 
 ## A choice changed: &"speed", &"px", &"frame_color", &"on_top", &"shown",
 ## &"auto_care" or &"panel_open".

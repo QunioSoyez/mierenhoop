@@ -4,19 +4,14 @@ extends GutTest
 ## without its Windows helpers.
 
 
-class Main extends "res://main/main.gd":
-	func _tuck_root_window() -> void:
-		pass
-
-	func _run_ps1(_script: String, _args: Array[String]) -> Dictionary:
-		return {}
-
+const Main := preload("res://test/main_for_tests.gd")
 
 var main: Main
 var _fps := Engine.max_fps
 
 
 func before_each() -> void:
+	Main.clear()
 	main = Main.new()
 	add_child_autofree(main)
 	main.set_process(false)
@@ -24,6 +19,10 @@ func before_each() -> void:
 
 func after_each() -> void:
 	Engine.max_fps = _fps
+
+
+func after_all() -> void:
+	Main.clear()
 
 
 func _click_info() -> void:
