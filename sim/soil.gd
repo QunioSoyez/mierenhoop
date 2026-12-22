@@ -154,3 +154,21 @@ func _nearest(col: int, ok: Callable) -> int:
 			if n >= 0 and n < width and ok.call(n):
 				return n
 	return -1
+
+
+# --- saving ----------------------------------------------------------------
+
+func to_dict() -> Dictionary:
+	return {width = width, height = height, open = Marshalls.raw_to_base64(_open), mounds = Array(_mounds)}
+
+
+## A mound limit lowered since the save leaves room for the tallest one.
+static func from_dict(d: Dictionary, mound_limit: int) -> Soil:
+	var mounds := SaveData.to_ints(d.mounds)
+	var s := Soil.new(int(d.width), int(d.height), maxi(mound_limit, mounds.max()))
+	s._open = Marshalls.base64_to_raw(d.open)
+	s._open_count = s._open.count(1)
+	for x in mounds.size():
+		s._mounds[x] = mounds[x]
+		s._pellets += mounds[x]
+	return s

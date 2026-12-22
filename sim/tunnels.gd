@@ -52,12 +52,13 @@ var _NO_LINKS: Array[Dictionary] = []
 
 
 func _init(s: Soil, width: int = 4, chamber: Vector2i = Vector2i(20, 9),
-		min_gap: int = 6, join: float = 0.25) -> void:
+		min_gap: int = 6, join: float = 0.25, near_wall: float = 2.5) -> void:
 	soil = s
 	tunnel_width = width
 	chamber_size = chamber
 	gap = min_gap
 	join_chance = join
+	wall_cost = near_wall
 	_sep = gap + tunnel_width
 	# Cells of a block reach tunnel_width - 1 past its point; keep every cell
 	# within gap + 2 widths of the link point.
@@ -956,3 +957,37 @@ func _bucket_of(p: Vector2i) -> Vector2i:
 
 static func _cheb(a: Vector2i, b: Vector2i) -> int:
 	return maxi(absi(a.x - b.x), absi(a.y - b.y))
+
+
+# --- saving ----------------------------------------------------------------
+
+## A refilled section is saved as 0: only its number still counts. Links
+## between two of them are left out, so an old farm's save stays small.
+func to_dict() -> Dictionary:
+	var sections := []
+	for id in _kinds.size():
+		if _retired[id]:
+			sections.append(0)
+		else:
+			sections.append([_kinds[id], SaveData.from_cells(_points[id]),
+					SaveData.from_cells(_cells[id]), SaveData.from_float(_use[id])])
+	var links := []
+	for l in _links:
+		if not (_retired[l.a] and _retired[l.b]):
+			links.append([l.a, l.b, l.at.x, l.at.y, l.kind])
+	return {sections = sections, links = links}
+
+
+## Fills a planner just made for the saved soil. _commit() makes the lookup
+## tables again, in the same order.
+func load_dict(d: Dictionary) -> void:
+	var none: Array[Vector2i] = []
+	for s in d.sections:
+		if s is Array:
+			var id := _commit(StringName(s[0]), SaveData.to_cells(s[1]), SaveData.to_cells(s[2]))
+			_use[id] = SaveData.to_float(s[3])
+		else:
+			_retired[_commit(&"tunnel", none.duplicate(), none.duplicate())] = true
+	for l in d.links:
+		_links.append({a = int(l[0]), b = int(l[1]), at = Vector2i(int(l[2]), int(l[3])),
+				kind = StringName(l[4])})

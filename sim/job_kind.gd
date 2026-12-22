@@ -49,6 +49,11 @@ func next(_a: Ant) -> void:
 	pass
 
 
+## The ant was already on this job when the farm was saved: note it again.
+func resume(_a: Ant) -> void:
+	pass
+
+
 ## Forget the ant (it's leaving the job). Ant fields are reset by Jobs.drop.
 func release(_a: Ant) -> void:
 	pass

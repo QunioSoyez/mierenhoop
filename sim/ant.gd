@@ -75,3 +75,41 @@ func move(dist: float) -> bool:
 			pos += (to - pos) / d * dist
 			dist = 0.0
 	return path_i >= path.size()
+
+
+# --- saving ----------------------------------------------------------------
+
+## Everything but `task` and `dest`, which point at the colony's things
+## (Farm.to_dict adds them), and `speed`, which comes from the tuning.
+func to_dict() -> Dictionary:
+	return {
+		kind = kind, pos = [pos.x, pos.y], prev_pos = [prev_pos.x, prev_pos.y],
+		age = SaveData.from_float(age), lifespan = SaveData.from_float(lifespan),
+		job = job, stage = stage, section = section, bite = SaveData.from_cells(bite),
+		carrying = carrying, load = load, tries = tries, next_meal = next_meal, meals = meals,
+		flying = flying, path = SaveData.from_path(path), path_i = path_i,
+		wait = SaveData.from_float(wait), act = act, act_steps = act_steps, greet_after = greet_after}
+
+
+static func from_dict(d: Dictionary, walk_speed: float) -> Ant:
+	var a := Ant.new(StringName(d.kind), Vector2(d.pos[0], d.pos[1]), walk_speed)
+	a.prev_pos = Vector2(d.prev_pos[0], d.prev_pos[1])
+	a.age = SaveData.to_float(d.age)
+	a.lifespan = SaveData.to_float(d.lifespan)
+	a.job = StringName(d.job)
+	a.stage = StringName(d.stage)
+	a.section = int(d.section)
+	a.bite = SaveData.to_cells(d.bite)
+	a.carrying = int(d.carrying)
+	a.load = StringName(d.load)
+	a.tries = int(d.tries)
+	a.next_meal = int(d.next_meal)
+	a.meals = int(d.meals)
+	a.flying = d.flying
+	a.path = SaveData.to_path(d.path)
+	a.path_i = int(d.path_i)
+	a.wait = SaveData.to_float(d.wait)
+	a.act = StringName(d.act)
+	a.act_steps = int(d.act_steps)
+	a.greet_after = int(d.greet_after)
+	return a

@@ -25,10 +25,14 @@ func find(_a: Ant) -> Variant:
 func start(a: Ant, task: Variant) -> void:
 	var id: int = task
 	a.section = id
-	if not digger_of.has(id):
-		digger_of[id] = []
-	digger_of[id].append(a)
+	resume(a)
 	_go_to_face(a)
+
+
+func resume(a: Ant) -> void:
+	if not digger_of.has(a.section):
+		digger_of[a.section] = []
+	digger_of[a.section].append(a)
 
 
 func release(a: Ant) -> void:

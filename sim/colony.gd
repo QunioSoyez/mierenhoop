@@ -136,3 +136,114 @@ func young_in(id: int) -> int:
 		if y.chamber == id and not y.carried:
 			n += 1
 	return n
+
+
+# --- saving ----------------------------------------------------------------
+
+## What's reserved, on its way or taken isn't saved: it follows from what the
+## ants are doing (hold()). A carried scrap or body is in no list here;
+## thing_to_data() saves it with its ant.
+func to_dict() -> Dictionary:
+	var pile_list := []
+	for p in piles:
+		pile_list.append([p.x, p.crumbs])
+	var store_list := []
+	for id in stores:
+		store_list.append([id, stores[id].crumbs])
+	var young_list := []
+	for y in young:
+		young_list.append([y.stage, y.laid_at, y.fed, y.chamber, y.pos.x, y.pos.y, y.carried])
+	return {
+		piles = pile_list, stores = store_list, young = young_list,
+		scraps = scraps.map(_item_to_data), bodies = bodies.map(_item_to_data),
+		waste = waste.map(_item_to_data),
+		fed = fed, eaten = eaten, laid = laid, grown = grown, died = died}
+
+
+static func from_dict(d: Dictionary) -> Colony:
+	var c := Colony.new()
+	for p in d.piles:
+		c.piles.append(Pile.new(int(p[0]), int(p[1])))
+	for s in d.stores:
+		c.add_store(int(s[0])).crumbs = int(s[1])
+	for list in d.young:
+		var y := Young.new(int(list[1]), Vector2(list[4], list[5]), int(list[3]))
+		y.stage = StringName(list[0])
+		y.fed = list[2]
+		y.carried = list[6]
+		c.young.append(y)
+	for it in d.scraps:
+		c.scraps.append(_item_from_data(it))
+	for it in d.bodies:
+		c.bodies.append(_item_from_data(it))
+	for it in d.waste:
+		c.waste.append(_item_from_data(it))
+	c.fed = int(d.fed)
+	c.eaten = int(d.eaten)
+	c.laid = int(d.laid)
+	c.grown = int(d.grown)
+	c.died = int(d.died)
+	return c
+
+
+## What an ant's `task` or `dest` points at, as [what, which one].
+func thing_to_data(thing: Variant) -> Variant:
+	if thing == null:
+		return null
+	if thing is int:
+		return ["section", thing]
+	if thing is PackedVector2Array:
+		return ["path", SaveData.from_path(thing)]
+	if thing is Pile:
+		return ["pile", piles.find(thing)]
+	if thing is Store:
+		return ["store", thing.id]
+	if thing is Young:
+		return ["young", young.find(thing)]
+	if scraps.has(thing):
+		return ["scrap", scraps.find(thing)]
+	if bodies.has(thing):
+		return ["body", bodies.find(thing)]
+	return ["carried", _item_to_data(thing)]
+
+
+func thing_from_data(d: Variant) -> Variant:
+	if d == null:
+		return null
+	match d[0]:
+		"section":
+			return int(d[1])
+		"path":
+			return SaveData.to_path(d[1])
+		"pile":
+			return piles[int(d[1])]
+		"store":
+			return stores[int(d[1])]
+		"young":
+			return young[int(d[1])]
+		"scrap":
+			return scraps[int(d[1])]
+		"body":
+			return bodies[int(d[1])]
+	return _item_from_data(d[1])
+
+
+## A loaded ant's claims on its things: the crumb it's going to take, the place
+## in a store for the one it brings, the item or young it's seeing to.
+func hold(a: Ant) -> void:
+	if a.task is Pile or a.task is Store:
+		a.task.reserved += 1
+	elif a.task is Item or a.task is Young:
+		a.task.taken = true
+	if a.dest is Store:
+		a.dest.incoming += 1
+	elif a.dest is Young:
+		a.dest.taken = true
+
+
+static func _item_to_data(it: Item) -> Array:
+	return [it.kind, it.pos.x, it.pos.y, it.of]
+
+
+static func _item_from_data(d: Array) -> Item:
+	return Item.new(StringName(d[0]), Vector2(d[1], d[2]), StringName(d[3]))

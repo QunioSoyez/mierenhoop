@@ -26,6 +26,10 @@ func start(a: Ant, _task: Variant) -> void:
 	_go_to_mound(a)
 
 
+func resume(a: Ant) -> void:
+	refiller = a
+
+
 func release(_a: Ant) -> void:
 	refiller = null
 

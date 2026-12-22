@@ -142,17 +142,16 @@ var _unstick := false
 ## Lifespans and start ages only (see the top), so they don't shift the
 ## farm's main random sequence.
 var _life_rng := RandomNumberGenerator.new()
-## A drone's rests, surface spots and flights (see the top). Phase 4 saving
-## must store this one too.
+## A drone's rests, surface spots and flights (see the top).
 var drone_rng := RandomNumberGenerator.new()
 ## Step the food last ran out (no crumb anywhere), or -1 while there's food.
 var _no_food_since := -1
 ## Trouble at the start of this step (in_trouble()), so every ant in the step
 ## gets the same effect and body_count() isn't counted once per ant.
 var _trouble_now := false
-## Greeting rolls (see the top). Phase 4 saving must store this one too.
+## Greeting rolls (see the top).
 var greet_rng := RandomNumberGenerator.new()
-## Cleaning rolls (see the top). Look only, so saving needn't keep it exact.
+## Cleaning rolls (see the top). Look only.
 var clean_rng := RandomNumberGenerator.new()
 ## Pairs [Ant, Ant] that started greeting this step (tests, debug).
 var greeted_now := []
@@ -160,18 +159,18 @@ var greeted_now := []
 var _met := {}
 
 
-func _init(seed_value: int = 1, t: TuningValues = null) -> void:
+## `start` = false makes an empty shell for from_dict() to fill.
+func _init(seed_value: int = 1, t: TuningValues = null, start: bool = true) -> void:
 	tuning = t if t != null else TuningValues.new()
 	rng.seed = seed_value
 	_life_rng.seed = hash([seed_value, "life"])
 	drone_rng.seed = hash([seed_value, "drones"])
 	greet_rng.seed = hash([seed_value, "greet"])
 	clean_rng.seed = hash([seed_value, "clean"])
+	if not start:
+		return
 	soil = Soil.new(tuning.soil_width, tuning.soil_height, tuning.max_mound)
-	tunnels = Tunnels.new(soil, tuning.tunnel_width,
-			Vector2i(tuning.chamber_width, tuning.chamber_height),
-			tuning.tunnel_gap, tuning.join_chance)
-	tunnels.wall_cost = tuning.wall_cost
+	_make_tunnels()
 	_add_jobs()
 	queen = _add_ant(&"queen", Vector2(soil.width / 2.0, -0.5), tuning.queen_speed)
 	queen.next_meal = queen_meal_steps()
@@ -186,6 +185,12 @@ func _init(seed_value: int = 1, t: TuningValues = null) -> void:
 	if queen_chamber >= 0:
 		var conn := _connector_of(queen_chamber)
 		entrance_x = tunnels.points_of(conn)[0].x + tuning.tunnel_width / 2
+
+
+func _make_tunnels() -> void:
+	tunnels = Tunnels.new(soil, tuning.tunnel_width,
+			Vector2i(tuning.chamber_width, tuning.chamber_height),
+			tuning.tunnel_gap, tuning.join_chance, tuning.wall_cost)
 
 
 ## Runs the steps owed for `real_seconds` of real time at `speed` (1, 2, 5,
@@ -1275,6 +1280,104 @@ func _trouble_clock() -> void:
 	elif _no_food_since < 0:
 		_no_food_since = steps
 	_trouble_now = in_trouble()
+
+
+# --- saving ----------------------------------------------------------------
+
+## The whole farm as plain data, ready for JSON (design §7). Changes nothing.
+func to_dict() -> Dictionary:
+	var ant_list := []
+	for a in ants:
+		var d := a.to_dict()
+		d.task = colony.thing_to_data(a.task)
+		d.dest = colony.thing_to_data(a.dest)
+		ant_list.append(d)
+	return {
+		soil = soil.to_dict(), tunnels = tunnels.to_dict(), colony = colony.to_dict(),
+		ants = ant_list, met = _met_to_data(),
+		rngs = [rng, _life_rng, drone_rng, greet_rng, clean_rng].map(SaveData.from_rng),
+		steps = steps, owed = SaveData.from_float(_owed), loose_cells = loose_cells,
+		queen_chamber = queen_chamber, entrance_x = entrance_x, chambers = chambers.duplicate(true),
+		refill_section = refill_section, refill_x = refill_x, refill_due = _refill_due,
+		half_filled = _half_filled, unstick = _unstick,
+		work = _work.duplicate(), start = _start.duplicate(), pending = _pending.duplicate(),
+		leads = _leads.keys(), plan_wait = _plan_wait, extra_wait = _extra_wait, extra_fails = _extra_fails,
+		next_clutch = _next_clutch, no_food_since = _no_food_since}
+
+
+## The farm to_dict() saved, also after a trip through JSON, going on with the
+## numbers in `t`. Living ants keep their lifespan and sections their shape.
+## Null if the soil has another size than `t` asks for. Anything else wrong
+## with the data is for the caller to catch first (its checksum).
+static func from_dict(d: Dictionary, t: TuningValues) -> Farm:
+	if int(d.soil.width) != t.soil_width or int(d.soil.height) != t.soil_height:
+		return null
+	var f := Farm.new(1, t, false)
+	f._load(d)
+	return f
+
+
+func _load(d: Dictionary) -> void:
+	var rngs := [rng, _life_rng, drone_rng, greet_rng, clean_rng]
+	for i in rngs.size():
+		SaveData.set_rng(rngs[i], d.rngs[i])
+	soil = Soil.from_dict(d.soil, tuning.max_mound)
+	_make_tunnels()
+	tunnels.load_dict(d.tunnels)
+	colony = Colony.from_dict(d.colony)
+	steps = int(d.steps)
+	_owed = SaveData.to_float(d.owed)
+	loose_cells = int(d.loose_cells)
+	queen_chamber = int(d.queen_chamber)
+	entrance_x = int(d.entrance_x)
+	for kind in chambers:
+		chambers[kind] = SaveData.to_ints(d.chambers[kind])
+	refill_section = int(d.refill_section)
+	refill_x = int(d.refill_x)
+	_refill_due = int(d.refill_due)
+	_half_filled = int(d.half_filled)
+	_unstick = d.unstick
+	_work = SaveData.to_ints(d.work)
+	_start = SaveData.to_ints(d.start)
+	_pending = SaveData.to_names(d.pending)
+	for id in d.leads:
+		_leads[int(id)] = true
+	_plan_wait = int(d.plan_wait)
+	_extra_wait = int(d.extra_wait)
+	_extra_fails = int(d.extra_fails)
+	_next_clutch = int(d.next_clutch)
+	_no_food_since = int(d.no_food_since)
+	for saved in d.ants:
+		var is_queen: bool = saved.kind == "queen"
+		var a := Ant.from_dict(saved, tuning.queen_speed if is_queen else tuning.worker_speed)
+		a.task = colony.thing_from_data(saved.task)
+		a.dest = colony.thing_from_data(saved.dest)
+		colony.hold(a)
+		ants.append(a)
+		if is_queen:
+			queen = a
+	for m in d.met:
+		var key := [ants[int(m[0])].get_instance_id(), ants[int(m[1])].get_instance_id()]
+		key.sort()
+		_met[key] = int(m[2])
+	_add_jobs()
+	jobs.resume()
+
+
+## _met with the ants' places in the list, [place, place, step]: instance ids
+## are new on every start. Pairs with a dead ant can't meet again.
+func _met_to_data() -> Array:
+	var place := {}
+	for i in ants.size():
+		place[ants[i].get_instance_id()] = i
+	var out := []
+	for key in _met:
+		if place.has(key[0]) and place.has(key[1]):
+			var pair := [place[key[0]], place[key[1]]]
+			pair.sort()
+			out.append([pair[0], pair[1], _met[key]])
+	out.sort()
+	return out
 
 
 # --- tests -----------------------------------------------------------------

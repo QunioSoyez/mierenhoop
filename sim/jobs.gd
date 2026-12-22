@@ -132,3 +132,12 @@ func drop(a: Ant) -> void:
 	a.section = -1
 	a.bite = []
 	farm.rest(a)
+
+
+## Puts a loaded farm's ants back on the jobs they were doing.
+func resume() -> void:
+	for a in farm.ants:
+		var k: JobKind = _by_name.get(a.job)
+		if k != null:
+			_count[k.pool] = count(k.pool) + 1
+			k.resume(a)
