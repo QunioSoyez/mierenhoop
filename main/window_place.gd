@@ -19,6 +19,23 @@ static func over(on: Rect2i, size: Vector2i, area: Rect2i) -> Vector2i:
 	return at.clamp(area.position, (area.end - size).max(area.position))
 
 
+## Top-left corner for a window of `size` last seen at `at`: fully on the one of
+## `screens` (usable parts) most of it is on, or in the middle of `primary` if
+## it's on none, because that monitor is gone.
+static func restored(at: Vector2i, size: Vector2i, screens: Array[Rect2i], primary: Rect2i) -> Vector2i:
+	var window := Rect2i(at, size)
+	var most := 0
+	var on := Rect2i()
+	for screen in screens:
+		var part := screen.intersection(window).get_area()
+		if part > most:
+			most = part
+			on = screen
+	if most == 0:
+		return over(primary, size, primary)
+	return over(window, size, on)
+
+
 ## Which side of `farm` a panel `width` wide opens on: 1 = right, if it fits in
 ## `area` there; else -1 = left; the roomier side if neither fits.
 static func beside(farm: Rect2i, width: int, area: Rect2i) -> int:

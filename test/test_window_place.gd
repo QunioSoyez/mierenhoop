@@ -49,6 +49,43 @@ func test_no_screen_known_just_centers() -> void:
 	assert_eq(_place(farm, SMALL, Rect2i()).get_center(), farm.get_center())
 
 
+# --- a remembered place (step 2) -------------------------------------------
+
+const PRIMARY := Rect2i(0, 0, 1920, 1020)
+const LEFT := Rect2i(-2400, -200, 2400, 1290)
+
+
+func _restored(at: Vector2i, size := MEDIUM, screens: Array[Rect2i] = [PRIMARY, LEFT]) -> Rect2i:
+	return Rect2i(WindowPlace.restored(at, size, screens, PRIMARY), size)
+
+
+func test_a_remembered_place_comes_back_exactly() -> void:
+	for at: Vector2i in [Vector2i(300, 100), Vector2i.ZERO, Vector2i(-2400, -200), Vector2i(-900, 50)]:
+		assert_eq(_restored(at).position, at)
+
+
+func test_a_missing_monitor_centers_on_the_primary() -> void:
+	for at: Vector2i in [Vector2i(-2000, 100), Vector2i(5000, 100), Vector2i(-32000, -32000),
+			Vector2i(2147483647, 2147483647)]:
+		var got := _restored(at, MEDIUM, [PRIMARY])
+		assert_eq(got.get_center(), PRIMARY.get_center(), str(at))
+
+
+func test_partly_off_the_edge_comes_back_on_the_same_screen() -> void:
+	assert_eq(_restored(Vector2i(1500, 800)).position, PRIMARY.end - MEDIUM)
+	assert_eq(_restored(Vector2i(-2700, 100)).position, Vector2i(-2400, 100))
+
+
+func test_across_two_screens_goes_to_the_one_with_most_of_it() -> void:
+	assert_eq(_restored(Vector2i(-500, 100)).position, Vector2i(-768, 100))
+	assert_eq(_restored(Vector2i(-100, 100)).position, Vector2i(0, 100))
+
+
+func test_a_remembered_farm_bigger_than_the_screen_shows_its_top_left() -> void:
+	var tiny := Rect2i(0, 0, 800, 600)
+	assert_eq(WindowPlace.restored(Vector2i(50, 50), LARGE, [tiny], tiny), Vector2i.ZERO)
+
+
 # --- the control panel beside the farm (step 1a) ---------------------------
 
 const WIDE := Rect2i(2400, 0, 1920, 1020)  # Michael's primary screen, usable part
