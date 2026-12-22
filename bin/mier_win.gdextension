@@ -1,0 +1,9 @@
+; Windows helper extension (design §7). Source: native\ (build steps in native\SConstruct).
+[configuration]
+entry_symbol = "mier_win_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+windows.debug.x86_64 = "res://bin/mier_win.windows.template_debug.x86_64.dll"
+windows.release.x86_64 = "res://bin/mier_win.windows.template_release.x86_64.dll"
