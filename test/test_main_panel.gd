@@ -85,9 +85,9 @@ func test_tray_click_on_a_minimized_farm_brings_both_back() -> void:
 
 
 func test_opening_puts_the_on_top_choice_back() -> void:
-	main.on_top_switch._now = false
+	main.on_top_switch._now = OnTopSwitch.REGULAR
 	_click_info()
-	assert_true(main.on_top_switch._now, "Godot opened it on top")
+	assert_eq(main.on_top_switch._now, OnTopSwitch.ON_TOP, "Godot opened it on top")
 
 
 func test_it_follows_color_size_and_new_farm() -> void:

@@ -2,27 +2,10 @@ extends GutTest
 ## When the farm goes behind a full-screen app and when it comes back (Phase 4
 ## step 4, design §7). Windows' answers come from a pretend extension.
 
+const PretendWindows := preload("res://test/pretend_windows.gd")
 const FARM := 7
 const VIDEO := 50
 const GAME := 51
-
-
-class PretendWindows:
-	extends RefCounted
-	var front := {"id": 0, "ours": false, "same_monitor": false, "full_screen": false}
-	var full: Array[int] = []  # windows that cover the farm's monitor
-	var looks := 0
-
-	func use(id: int, same_monitor := true, ours := false) -> void:
-		front = {"id": id, "ours": ours, "same_monitor": same_monitor, "full_screen": id in full}
-
-	func front_window(_hwnd: int) -> Dictionary:
-		looks += 1
-		return front
-
-	func is_full_screen(app: int, _hwnd: int) -> bool:
-		return app in full
-
 
 var windows: PretendWindows
 var watch: FullScreenWatch

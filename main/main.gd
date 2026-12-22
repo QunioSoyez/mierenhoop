@@ -18,12 +18,16 @@ extends Node
 ## Tray icon: left-click shows the farm and brings it to the front, right-click
 ## opens the same menu. Windows draws that one, and the farm stands still while
 ## it's open. A hidden farm keeps running.
-## Always on top never goes through Godot's setting (it freezes the window): see
-## OnTopSwitch. set_topmost.ps1 makes the change until the Windows extension.
+## The Windows extension (MierWin, native/) does what Godot can't: Always on top
+## (Godot's setting freezes the window, see OnTopSwitch), going behind another
+## app that's full-screen (FullScreenWatch), one copy at a time, Start with
+## Windows, and no taskbar button for the main window. Without it the farm still
+## runs and those are off. A dev run and the release count as different apps.
 
 const STEP_BUDGET_MS := 20.0
 const TRAY_ICON := preload("res://art/ui/tray_icon.png")  # tools/art/make_tray_icon.py
 const SAVE_EVERY := 60.0  # seconds of real time
+const RUN_NAME := "Mierenhoop"  # Start with Windows entry in the registry
 const MENU_REFRESH := 0.5  # seconds between menu updates (its status line)
 
 var farm: Farm
@@ -40,8 +44,9 @@ var tray: StatusIndicator
 var tray_menu: PopupMenu
 var new_farm_box: NewFarmBox
 var notice: NoticeBox
-var on_top_switch := OnTopSwitch.new(_start_on_top_call, _on_top_call_running)
-var _on_top_call := {}  # the running PowerShell helper (stdio, stderr, pid)
+var windows: RefCounted  # MierWin, or null without the extension
+var on_top_switch: OnTopSwitch
+var full_screen: FullScreenWatch
 var _menu_t := 0.0
 var buttons := BaseButtons.new()
 var control_panel: PanelWindow
@@ -53,6 +58,21 @@ var _grab := Vector2i.ZERO  # mouse position inside the window when the drag sta
 
 
 func _ready() -> void:
+	windows = _make_windows_help()
+	if windows == null:
+		print("Windows extension not loaded: no Always on top switch, full-screen check, Start with Windows or check for a second copy.")
+	elif not windows.claim_single_instance(_copy_name()):
+		# Before any settings or save file is opened: those are the first copy's.
+		print("Mierenhoop is already running; this copy quits.")
+		windows.call_first_copy()
+		set_process(false)
+		_end()
+		return
+	on_top_switch = OnTopSwitch.new(windows)
+	full_screen = FullScreenWatch.new(windows)
+	actions.can_switch_on_top = windows != null
+	actions.can_autostart = windows != null and _is_release()
+	actions.autostart = windows != null and windows.get_run_value(RUN_NAME) != ""
 	Engine.max_fps = 30
 	tuning = TuningValues.from_file("res://tuning.cfg")
 	actions.px = clampi(tuning.scale, 2, 4)
@@ -69,6 +89,19 @@ func _ready() -> void:
 	if text != "":
 		_tell.call_deferred(text)
 	_tuck_root_window.call_deferred()
+
+
+func _make_windows_help() -> RefCounted:
+	return ClassDB.instantiate("MierWin") if ClassDB.class_exists("MierWin") else null
+
+
+func _is_release() -> bool:
+	return not OS.is_debug_build()
+
+
+## One copy of each may run. The installer (Phase 6) looks for the release's.
+func _copy_name() -> String:
+	return "Mierenhoop.SingleInstance" + ("" if _is_release() else ".Dev")
 
 
 func _settings_path() -> String:
@@ -160,8 +193,10 @@ func _process(delta: float) -> void:
 	_save_wait -= delta
 	if _save_wait <= 0.0:
 		_save_farm()
-	if win.visible and OS.get_name() == "Windows":
-		on_top_switch.update(_hwnd(win), actions.on_top)
+	if windows != null:
+		if windows.take_call():
+			_call_up()
+		_keep_order(delta)
 
 
 ## Advances the farm within the per-frame budget and keeps the averages the
@@ -359,8 +394,12 @@ func _make_tray() -> void:
 
 
 func _on_tray_pressed(button: int, _at: Vector2i) -> void:
-	if button != MOUSE_BUTTON_LEFT:
-		return
+	if button == MOUSE_BUTTON_LEFT:
+		_call_up()
+
+
+## The tray icon was clicked, or a second copy was started.
+func _call_up() -> void:
 	if actions.shown:
 		_bring_to_front()
 	else:
@@ -398,18 +437,20 @@ static func show_again(w: Window) -> void:
 
 
 func _bring_to_front() -> void:
+	full_screen.stop()
 	if win.mode == Window.MODE_MINIMIZED:
 		_show_farm_again()
 	win.grab_focus()
 
 
-## Not waited for: the helper calls into our window, which must keep answering.
-func _start_on_top_call(hwnd: int, on: bool) -> void:
-	_on_top_call = _run_ps1("set_topmost.ps1", ["-Hwnd", str(hwnd), "-Mode", "on" if on else "off"])
-
-
-func _on_top_call_running() -> bool:
-	return not _on_top_call.is_empty() and OS.is_process_running(_on_top_call.pid)
+## On top, regular or behind a full-screen app.
+func _keep_order(delta: float) -> void:
+	if actions.on_top and win.visible and win.mode == Window.MODE_WINDOWED:
+		full_screen.update(delta, _hwnd(win))
+	else:
+		full_screen.stop()
+	if win.visible:
+		on_top_switch.update(_hwnd(win), actions.on_top, full_screen.app)
 
 
 func _refresh_menu() -> void:
@@ -437,8 +478,21 @@ func _on_changed(what: StringName) -> void:
 			control_panel.open_or_close()
 		&"shown":
 			_show_or_hide.call_deferred()  # not while its own menu is still closing
+		&"autostart":
+			_write_autostart()
 	settings.note(what, actions.get(what))
 	_refresh_menu()
+
+
+## If it can't be done, the check mark goes back.
+func _write_autostart() -> void:
+	var command := ""
+	if actions.autostart:
+		command = "\"%s\"" % OS.get_executable_path().replace("/", "\\")
+	if actions.can_autostart and windows.set_run_value(RUN_NAME, command):
+		return
+	push_warning("Couldn't change Start with Windows.")
+	actions.autostart = not actions.autostart  # not set_autostart(): that would write again
 
 
 func _show_frame_color() -> void:
@@ -460,6 +514,10 @@ func _on_asked(what: StringName) -> void:
 
 func _quit() -> void:
 	_save_on_quit()
+	_end()
+
+
+func _end() -> void:
 	get_tree().quit()
 
 
@@ -477,24 +535,9 @@ func _tuck_root_window() -> void:
 	root.mouse_passthrough = true
 	root.size = Vector2i(1, 1)
 	root.position = _primary().position
-	if OS.get_name() != "Windows":
-		return
-	# No taskbar button or Alt+Tab entry for the main window. Phase 4 moves this
-	# into the Windows extension. Not waited for: the helper calls into our
-	# window, which must keep answering.
-	_run_ps1("set_tool_window.ps1", ["-Hwnd", str(_hwnd(root))])
+	if windows != null:
+		windows.set_tool_window(_hwnd(root))  # no taskbar button or Alt+Tab entry
 
 
 func _hwnd(w: Window) -> int:
 	return DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, w.get_window_id())
-
-
-## Starts a PowerShell helper from main/ and doesn't wait for it.
-func _run_ps1(script: String, args: Array[String]) -> Dictionary:
-	var all := PackedStringArray(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-			ProjectSettings.globalize_path("res://main/" + script)])
-	all.append_array(PackedStringArray(args))
-	var p := OS.execute_with_pipe("powershell.exe", all, false)
-	if p.is_empty():
-		push_warning("Couldn't start %s." % script)
-	return p

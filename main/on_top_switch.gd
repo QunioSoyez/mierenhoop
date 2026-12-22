@@ -1,28 +1,36 @@
 class_name OnTopSwitch
 extends RefCounted
-## Keeps Windows' "always on top" for the farm window in step with the user's
-## choice (design §7). Godot's own switch freezes the window, so Godot's setting
-## stays on and a direct Windows call makes the change. Whenever Godot makes the
-## window again (Show) or restores it, it's back on top, so the choice is put
-## back. One call at a time: two at once could finish in the wrong order.
+## Keeps the farm window where it belongs among other windows (design §7): on
+## top, a regular window, or right behind a full-screen app. Godot's own switch
+## freezes the window, so Godot's setting stays on and the Windows extension
+## makes the change. The control panel goes along with the farm. Whenever Godot
+## makes the window again (Show) or restores it, it's back on top, so the choice
+## is put back.
 
-var _start: Callable  # (hwnd: int, on: bool), starts the Windows call
-var _busy: Callable  # () -> bool, true while it's still running
-var _now := true  # what the window was last set to; Godot opens it on top
+enum { REGULAR = 0, ON_TOP = -1 }  # any other number is the window it's behind
 
-
-func _init(start: Callable, busy: Callable) -> void:
-	_start = start
-	_busy = busy
+var _windows: RefCounted  # MierWin
+var _now: int = ON_TOP  # Godot opens it on top
 
 
-## Call every frame while the farm is shown.
-func update(hwnd: int, want: bool) -> void:
-	if want == _now or _busy.call():
+func _init(windows: RefCounted) -> void:
+	_windows = windows
+
+
+## Call every frame while the farm is shown. `app`: the full-screen window to be
+## behind, or 0; only used while `on_top`.
+func update(hwnd: int, on_top: bool, app := 0) -> void:
+	var want: int = REGULAR
+	if on_top:
+		want = app if app != 0 else ON_TOP
+	if want == _now:
 		return
 	_now = want
-	_start.call(hwnd, want)
+	if want == ON_TOP or want == REGULAR:
+		_windows.set_on_top(hwnd, on_top)
+	else:
+		_windows.put_behind(hwnd, app)
 
 
 func godot_put_it_on_top() -> void:
-	_now = true
+	_now = ON_TOP
