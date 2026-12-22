@@ -7,7 +7,7 @@ extends RefCounted
 ## remember the choices.
 
 ## A choice changed: &"speed", &"px", &"frame_color", &"on_top", &"shown",
-## &"auto_care" or &"panel_open".
+## &"auto_care", &"panel_open" or &"autostart".
 signal changed(what: StringName)
 ## Do something once: &"feed", &"clean", &"new_farm" (asks first) or &"quit".
 signal asked(what: StringName)
@@ -25,6 +25,11 @@ var shown := true
 ## The farm presses Feed and Clean itself whenever they light up.
 var auto_care := false
 var panel_open := false
+## Start with Windows. Windows keeps this one, not settings.cfg.
+var autostart := false
+## What works here: main.gd says so, and the menu grays out the rest.
+var can_autostart := false
+var can_switch_on_top := true
 
 
 ## Any speed from 1 up: the debug panel goes past the menu's 10x.
@@ -57,6 +62,10 @@ func set_auto_care(on: bool) -> void:
 
 func set_panel_open(on: bool) -> void:
 	_choose(&"panel_open", on)
+
+
+func set_autostart(on: bool) -> void:
+	_choose(&"autostart", on)
 
 
 func ask(what: StringName) -> void:

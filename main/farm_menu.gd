@@ -39,7 +39,6 @@ static func build(actions: FarmActions) -> PopupMenu:
 	m.add_item("New farm…", Id.NEW_FARM)
 	m.add_separator()
 	m.add_check_item("Start with Windows", Id.AUTOSTART)
-	m.set_item_disabled(-1, true)  # until the Windows extension (step 4)
 	m.add_item("", Id.SHOW_HIDE)
 	m.add_item("Quit", Id.QUIT)
 	m.id_pressed.connect(func(id: int) -> void: pick(id, actions))
@@ -57,7 +56,7 @@ static func _add_choices(m: PopupMenu, title: String, ids: Dictionary, actions: 
 	m.add_submenu_node_item(title, sub)
 
 
-## Brings the status line, check marks and Hide/Show up to date.
+## Brings the status line, check marks, gray items and Hide/Show up to date.
 static func refresh(m: PopupMenu, actions: FarmActions, farm: Farm) -> void:
 	for i in m.item_count:
 		var sub := m.get_item_submenu_node(i)
@@ -65,6 +64,7 @@ static func refresh(m: PopupMenu, actions: FarmActions, farm: Farm) -> void:
 			refresh(sub, actions, farm)
 		elif m.is_item_checkable(i):
 			m.set_item_checked(i, is_checked(m.get_item_id(i), actions))
+			m.set_item_disabled(i, not _can_use(m.get_item_id(i), actions))
 		elif m.is_item_separator(i):
 			continue
 		elif m.get_item_id(i) == Id.STATUS:
@@ -78,11 +78,20 @@ static func is_checked(id: int, actions: FarmActions) -> bool:
 	return (id == SPEED_IDS.get(actions.speed, -1)
 			or id == SIZE_IDS.get(actions.px, -1)
 			or id == COLOR_IDS.get(actions.frame_color, -1)
-			or (id == Id.ON_TOP and actions.on_top))
+			or (id == Id.ON_TOP and actions.on_top)
+			or (id == Id.AUTOSTART and actions.autostart))
 
 
-## Does what item `id` says. The status line and Start with Windows (grayed
-## out until the Windows extension, step 4) do nothing.
+static func _can_use(id: int, actions: FarmActions) -> bool:
+	match id:
+		Id.ON_TOP:
+			return actions.can_switch_on_top
+		Id.AUTOSTART:
+			return actions.can_autostart
+	return true
+
+
+## Does what item `id` says. The status line does nothing.
 static func pick(id: int, actions: FarmActions) -> void:
 	if ASKS.has(id):
 		actions.ask(ASKS[id])
@@ -94,5 +103,7 @@ static func pick(id: int, actions: FarmActions) -> void:
 		actions.set_frame_color(COLOR_IDS.find_key(id))
 	elif id == Id.ON_TOP:
 		actions.set_on_top(not actions.on_top)
+	elif id == Id.AUTOSTART:
+		actions.set_autostart(not actions.autostart)
 	elif id == Id.SHOW_HIDE:
 		actions.set_shown(not actions.shown)

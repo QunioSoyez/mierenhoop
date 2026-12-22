@@ -44,12 +44,35 @@ func test_items_in_design_order() -> void:
 			["Green", "Red", "Blue", "Yellow", "Purple", "Black", "White"])
 
 
-func test_only_the_status_line_and_start_with_windows_are_gray() -> void:
-	var gray := range(menu.item_count).filter(func(i: int) -> bool:
+func _gray() -> Array:
+	return range(menu.item_count).filter(func(i: int) -> bool:
 		return menu.is_item_disabled(i) and not menu.is_item_separator(i)).map(
 				func(i: int) -> String: return menu.get_item_text(i))
-	assert_eq(gray, ["6 ants", "Start with Windows"])
+
+
+func test_only_the_status_line_and_start_with_windows_are_gray() -> void:
+	assert_eq(_gray(), ["6 ants", "Start with Windows"])
 	assert_eq(_checked(menu), ["Always on top"], "Start with Windows is off")
+
+
+func test_gray_follows_what_can_be_used() -> void:
+	actions.can_autostart = true
+	FarmMenu.refresh(menu, actions, farm)
+	assert_eq(_gray(), ["6 ants"], "the release")
+	actions.can_autostart = false
+	actions.can_switch_on_top = false
+	FarmMenu.refresh(menu, actions, farm)
+	assert_eq(_gray(), ["6 ants", "Always on top", "Start with Windows"], "no extension")
+
+
+func test_start_with_windows_follows() -> void:
+	menu.id_pressed.emit(FarmMenu.Id.AUTOSTART)
+	FarmMenu.refresh(menu, actions, farm)
+	assert_true(actions.autostart)
+	assert_eq(_checked(menu), ["Always on top", "Start with Windows"])
+	menu.id_pressed.emit(FarmMenu.Id.AUTOSTART)
+	FarmMenu.refresh(menu, actions, farm)
+	assert_eq(_checked(menu), ["Always on top"])
 
 
 func test_checks_follow_the_choices() -> void:

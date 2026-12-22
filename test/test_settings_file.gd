@@ -172,6 +172,13 @@ func test_hidden_is_not_saved() -> void:
 	assert_false(FileAccess.file_exists(PATH))
 
 
+func test_start_with_windows_is_not_saved() -> void:
+	var s := SettingsFile.new(PATH)
+	s.note(&"autostart", true)
+	s.save_now()
+	assert_false(FileAccess.file_exists(PATH), "Windows keeps that one itself")
+
+
 func test_quick_changes_make_one_write_half_a_second_later() -> void:
 	var s := SettingsFile.new(PATH)
 	for speed: int in [2, 5, 10]:

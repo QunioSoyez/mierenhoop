@@ -56,9 +56,18 @@ func test_on_top_check_follows() -> void:
 	assert_false(FarmMenu.is_checked(FarmMenu.Id.ON_TOP, actions))
 
 
+func test_start_with_windows_starts_off_and_signals_once() -> void:
+	assert_false(FarmMenu.is_checked(FarmMenu.Id.AUTOSTART, actions))
+	actions.set_autostart(true)
+	actions.set_autostart(true)
+	assert_signal_emit_count(actions, "changed", 1)
+	assert_signal_emitted_with_parameters(actions, "changed", [&"autostart"])
+	assert_true(FarmMenu.is_checked(FarmMenu.Id.AUTOSTART, actions))
+
+
 func test_plain_items_are_never_checked() -> void:
 	for id in [FarmMenu.Id.STATUS, FarmMenu.Id.FEED, FarmMenu.Id.CLEAN, FarmMenu.Id.NEW_FARM,
-			FarmMenu.Id.AUTOSTART, FarmMenu.Id.SHOW_HIDE, FarmMenu.Id.QUIT]:
+			FarmMenu.Id.SHOW_HIDE, FarmMenu.Id.QUIT]:
 		assert_false(FarmMenu.is_checked(id, actions))
 
 
@@ -99,7 +108,8 @@ func test_picking_a_switch_flips_it() -> void:
 	for want in [false, true]:
 		FarmMenu.pick(FarmMenu.Id.ON_TOP, actions)
 		FarmMenu.pick(FarmMenu.Id.SHOW_HIDE, actions)
-		assert_eq([actions.on_top, actions.shown], [want, want])
+		FarmMenu.pick(FarmMenu.Id.AUTOSTART, actions)
+		assert_eq([actions.on_top, actions.shown, actions.autostart], [want, want, not want])
 
 
 func test_picking_a_one_time_item_asks_for_it() -> void:
@@ -110,9 +120,8 @@ func test_picking_a_one_time_item_asks_for_it() -> void:
 	assert_signal_not_emitted(actions, "changed")
 
 
-func test_the_gray_items_do_nothing() -> void:
+func test_the_status_line_does_nothing() -> void:
 	FarmMenu.pick(FarmMenu.Id.STATUS, actions)
-	FarmMenu.pick(FarmMenu.Id.AUTOSTART, actions)
 	assert_signal_not_emitted(actions, "asked")
 	assert_signal_not_emitted(actions, "changed")
 
