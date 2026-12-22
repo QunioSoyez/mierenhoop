@@ -8,8 +8,10 @@ extends Node
 ## INFO opens the control panel (PanelWindow), a second window tied to the farm.
 ## Every choice and request (menus, buttons, both panels) goes through FarmActions; _on_changed() and _on_asked() do the work.
 ## The choices and the farm's place are remembered in settings.cfg (SettingsFile).
-## The farm itself isn't saved yet: a new random one every run (the seed is
-## printed). Dev runs also open the debug panel beside the farm.
+## The farm is saved every SAVE_EVERY seconds and on quit (SaveFile), and comes
+## back as it was; it stands still while the app is closed. Dev runs have their
+## own save, so debug workers and bodies stay out of the real farm, and also
+## open the debug panel beside the farm.
 ## The sim gets at most STEP_BUDGET_MS of work per frame; above that the farm
 ## runs slower than asked instead of the window stuttering (the panel shows the
 ## real speed).
@@ -21,6 +23,7 @@ extends Node
 
 const STEP_BUDGET_MS := 20.0
 const TRAY_ICON := preload("res://art/ui/tray_icon.png")  # tools/art/make_tray_icon.py
+const SAVE_EVERY := 60.0  # seconds of real time
 const MENU_REFRESH := 0.5  # seconds between menu updates (its status line)
 
 var farm: Farm
@@ -29,11 +32,14 @@ var win: Window
 var actions := FarmActions.new()
 var tuning: TuningValues
 var settings: SettingsFile
+var save: SaveFile
+var _save_wait := SAVE_EVERY
 var _place: Vector2i  # where the farm was last noted for the settings
 var menu: PopupMenu
 var tray: StatusIndicator
 var tray_menu: PopupMenu
 var new_farm_box: NewFarmBox
+var notice: NoticeBox
 var on_top_switch := OnTopSwitch.new(_start_on_top_call, _on_top_call_running)
 var _on_top_call := {}  # the running PowerShell helper (stdio, stderr, pid)
 var _menu_t := 0.0
@@ -58,13 +64,19 @@ func _ready() -> void:
 	_make_tray()
 	if OS.is_debug_build():
 		_make_panel()
-	new_farm(randi())
+	var text := _load_farm()
 	_show_loaded()
+	if text != "":
+		_tell.call_deferred(text)
 	_tuck_root_window.call_deferred()
 
 
 func _settings_path() -> String:
 	return "user://settings.cfg"
+
+
+func _save_path() -> String:
+	return "user://save-dev.json" if OS.is_debug_build() else "user://save.json"
 
 
 ## The loaded choices that aren't already in how the windows were made. Always
@@ -78,14 +90,48 @@ func _show_loaded() -> void:
 	_place = win.position
 
 
-## Replaces the farm with a new one from `seed_value`.
+## The saved farm, or a new one. Returns what the user should be told, or "".
+func _load_farm() -> String:
+	save = SaveFile.new(_save_path())
+	farm = save.read(tuning)
+	var text := NoticeBox.about_save(save, farm != null)
+	if farm != null:
+		print("Farm loaded, seed %d" % farm.rng.seed)
+	else:
+		farm = _made_new(randi())
+	_show_farm()
+	return text
+
+
+func _tell(text: String) -> void:
+	notice.say(text, Rect2i(win.position, win.size))
+
+
+## Replaces the farm with a new one from `seed_value`. It's saved at once; the
+## old one is kept until the next time.
 func new_farm(seed_value: int) -> void:
-	farm = Farm.new(seed_value, tuning)
+	var old := farm
+	farm = _made_new(seed_value)
+	save.start_over(old, farm)
+	_save_wait = SAVE_EVERY
+	_show_farm()
+
+
+func _made_new(seed_value: int) -> Farm:
+	print("New farm, seed %d" % seed_value)
+	return Farm.new(seed_value, tuning)
+
+
+func _show_farm() -> void:
 	view.show_farm(farm)
 	control_panel.view.show_farm(farm)
-	print("New farm, seed %d" % seed_value)
 	if panel != null:
-		panel.show_seed(seed_value)
+		panel.show_seed(farm.rng.seed)
+
+
+func _save_farm() -> void:
+	_save_wait = SAVE_EVERY
+	save.write(farm)
 
 
 func _process(delta: float) -> void:
@@ -111,6 +157,9 @@ func _process(delta: float) -> void:
 	control_panel.update(delta)
 	_note_place()
 	settings.update(delta)
+	_save_wait -= delta
+	if _save_wait <= 0.0:
+		_save_farm()
 	if win.visible and OS.get_name() == "Windows":
 		on_top_switch.update(_hwnd(win), actions.on_top)
 
@@ -199,6 +248,8 @@ func _make_window() -> void:
 	new_farm_box = NewFarmBox.new()
 	new_farm_box.confirmed.connect(func() -> void: new_farm(randi()))
 	add_child(new_farm_box)
+	notice = NoticeBox.new()
+	add_child(notice)
 	_apply_size()
 
 
@@ -416,6 +467,7 @@ func _save_on_quit() -> void:
 	_dragging = false
 	_note_place()
 	settings.save_now()
+	_save_farm()
 
 
 # --- main window (from Duizendpoot) ----------------------------------------
