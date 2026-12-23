@@ -37,11 +37,13 @@ func _submenu(text: String) -> PopupMenu:
 
 func test_items_in_design_order() -> void:
 	assert_eq(_texts(menu), ["6 ants", "-", "Feed", "Clean", "-", "Speed", "Size", "Frame color",
-			"Always on top", "-", "New farm…", "-", "Start with Windows", "Hide farm", "Quit"])
+			"Ant color", "Always on top", "-", "New farm…", "-", "Start with Windows", "Hide farm", "Quit"])
 	assert_eq(_texts(_submenu("Speed")), ["1x", "2x", "5x", "10x"])
 	assert_eq(_texts(_submenu("Size")), ["Small", "Medium", "Large"])
 	assert_eq(_texts(_submenu("Frame color")),
 			["Green", "Red", "Blue", "Yellow", "Purple", "Black", "White"])
+	assert_eq(_texts(_submenu("Ant color")),
+			["Reddish brown", "Black", "Red", "Gold", "Blue", "Purple"])
 
 
 func _gray() -> Array:
@@ -78,14 +80,17 @@ func test_start_with_windows_follows() -> void:
 func test_checks_follow_the_choices() -> void:
 	assert_eq(_checked(_submenu("Speed")), ["1x"])
 	assert_eq(_checked(_submenu("Frame color")), ["Green"])
+	assert_eq(_checked(_submenu("Ant color")), ["Reddish brown"])
 	assert_eq(_checked(_submenu("Size")), ["Large"])
 	actions.set_speed(10)
 	actions.set_px(2)
 	actions.set_frame_color(&"purple")
+	actions.set_ant_color(&"red")
 	FarmMenu.refresh(menu, actions, farm)
 	assert_eq(_checked(_submenu("Speed")), ["10x"])
 	assert_eq(_checked(_submenu("Size")), ["Small"])
 	assert_eq(_checked(_submenu("Frame color")), ["Purple"])
+	assert_eq(_checked(_submenu("Ant color")), ["Red"])
 
 
 func test_on_top_and_hide_follow() -> void:
@@ -110,7 +115,8 @@ func test_clicks_reach_the_actions() -> void:
 	assert_signal_emitted_with_parameters(actions, "asked", [&"feed"])
 	_submenu("Speed").id_pressed.emit(FarmMenu.Id.SPEED_5)
 	_submenu("Frame color").id_pressed.emit(FarmMenu.Id.COLOR_RED)
-	assert_eq([actions.speed, actions.frame_color], [5, &"red"])
+	_submenu("Ant color").id_pressed.emit(FarmMenu.Id.ANT_BLUE)
+	assert_eq([actions.speed, actions.frame_color, actions.ant_color], [5, &"red", &"blue"])
 	assert_signal_emit_count(actions, "asked", 1)
 
 

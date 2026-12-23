@@ -42,10 +42,10 @@ func _load() -> SettingsFile:
 
 func _choices() -> Array:
 	return [actions.px, actions.speed, actions.frame_color, actions.on_top,
-			actions.auto_care, actions.panel_open]
+			actions.auto_care, actions.panel_open, actions.ant_color]
 
 
-const DEFAULTS := [4, 1, &"green", true, false, false]
+const DEFAULTS := [4, 1, &"green", true, false, false, &"reddish_brown"]
 
 
 func test_everything_comes_back() -> void:
@@ -53,13 +53,14 @@ func test_everything_comes_back() -> void:
 	s.note(&"px", 2)
 	s.note(&"speed", 5)
 	s.note(&"frame_color", &"purple")
+	s.note(&"ant_color", &"gold")
 	s.note(&"on_top", false)
 	s.note(&"auto_care", true)
 	s.note(&"panel_open", true)
 	s.note_position(Vector2i(-1500, 40))
 	s.save_now()
 	var again := _load()
-	assert_eq(_choices(), [2, 5, &"purple", false, true, true])
+	assert_eq(_choices(), [2, 5, &"purple", false, true, true, &"gold"])
 	assert_true(again.has_position)
 	assert_eq(again.position, Vector2i(-1500, 40))
 	assert_false(FileAccess.file_exists(PATH + ".tmp"), "nothing left behind")
@@ -99,7 +100,8 @@ func test_the_starting_size_stays_until_one_is_picked() -> void:
 
 func test_a_bad_value_gets_its_default_and_the_rest_is_kept() -> void:
 	var good := {"size": "2", "speed": "5", "frame_color": "\"red\"", "on_top": "false",
-			"auto_care": "true", "panel_open": "true", "position": "Vector2i(5, 6)"}
+			"auto_care": "true", "panel_open": "true", "ant_color": "\"blue\"",
+			"position": "Vector2i(5, 6)"}
 	var bad := {
 		"size": ["5", "0", "2.0", "\"2\"", "[2]"],
 		"speed": ["0", "-1", "50", "3", "5.0", "\"fast\""],
@@ -107,6 +109,7 @@ func test_a_bad_value_gets_its_default_and_the_rest_is_kept() -> void:
 		"on_top": ["0", "\"no\""],
 		"auto_care": ["1", "\"yes\""],
 		"panel_open": ["1", "\"yes\""],
+		"ant_color": ["\"green\"", "7", "\"\""],
 		"position": ["\"left\"", "Vector2(5, 6)", "12"],
 	}
 	var keys := good.keys()
@@ -117,7 +120,7 @@ func test_a_bad_value_gets_its_default_and_the_rest_is_kept() -> void:
 			_write("[window]\n" + "".join(lines.keys().map(
 					func(k: String) -> String: return "%s=%s\n" % [k, lines[k]])))
 			var s := _load()
-			var want := [2, 5, &"red", false, true, true]
+			var want := [2, 5, &"red", false, true, true, &"blue"]
 			var i := keys.find(key)
 			if i < want.size():
 				want[i] = DEFAULTS[i]

@@ -116,6 +116,7 @@ func _save_path() -> String:
 ## on top isn't here: OnTopSwitch sees the difference by itself.
 func _show_loaded() -> void:
 	_show_frame_color()
+	view.set_ant_color(actions.ant_color)
 	view.panel_open = actions.panel_open
 	control_panel.farm_shown()
 	if panel != null:
@@ -473,6 +474,8 @@ func _on_changed(what: StringName) -> void:
 			_change_size()
 		&"frame_color":
 			_show_frame_color()
+		&"ant_color":
+			view.set_ant_color(actions.ant_color)
 		&"panel_open":
 			view.panel_open = actions.panel_open
 			control_panel.open_or_close()

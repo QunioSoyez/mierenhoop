@@ -6,8 +6,8 @@ extends RefCounted
 ## work. Nothing here touches a window or a file; main.gd has SettingsFile
 ## remember the choices.
 
-## A choice changed: &"speed", &"px", &"frame_color", &"on_top", &"shown",
-## &"auto_care", &"panel_open" or &"autostart".
+## A choice changed: &"speed", &"px", &"frame_color", &"ant_color", &"on_top",
+## &"shown", &"auto_care", &"panel_open" or &"autostart".
 signal changed(what: StringName)
 ## Do something once: &"feed", &"clean", &"new_farm" (asks first) or &"quit".
 signal asked(what: StringName)
@@ -16,10 +16,13 @@ const SPEEDS: Array[int] = [1, 2, 5, 10]
 const SIZES: Array[int] = [2, 3, 4]  # window pixels per art pixel
 const FRAME_COLORS: Array[StringName] = [
 	&"green", &"red", &"blue", &"yellow", &"purple", &"black", &"white"]
+const ANT_COLORS: Array[StringName] = [
+	&"reddish_brown", &"black", &"red", &"gold", &"blue", &"purple"]
 
 var speed := 1
 var px := 4
 var frame_color: StringName = &"green"
+var ant_color: StringName = &"reddish_brown"  # the whole colony
 var on_top := true
 var shown := true
 ## The farm presses Feed and Clean itself whenever they light up.
@@ -46,6 +49,11 @@ func set_px(p: int) -> void:
 func set_frame_color(color: StringName) -> void:
 	if color in FRAME_COLORS:
 		_choose(&"frame_color", color)
+
+
+func set_ant_color(color: StringName) -> void:
+	if color in ANT_COLORS:
+		_choose(&"ant_color", color)
 
 
 func set_on_top(on: bool) -> void:

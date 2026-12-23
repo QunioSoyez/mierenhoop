@@ -47,15 +47,18 @@ func test_choices_come_back() -> void:
 	main.actions.set_px(2)
 	main.actions.set_speed(5)
 	main.actions.set_frame_color(&"purple")
+	main.actions.set_ant_color(&"gold")
+	assert_eq(main.view.ant_color, &"gold", "right away")
 	main.actions.set_on_top(false)
 	main.actions.set_auto_care(true)
 	_restart()
 	var a := main.actions
-	assert_eq([a.px, a.speed, a.frame_color, a.on_top, a.auto_care, a.panel_open],
-			[2, 5, &"purple", false, true, false])
+	assert_eq([a.px, a.speed, a.frame_color, a.on_top, a.auto_care, a.panel_open, a.ant_color],
+			[2, 5, &"purple", false, true, false, &"gold"])
 	assert_eq(main.win.size, FarmView.ART * 2)
 	assert_eq(main.view.frame_color, &"purple")
 	assert_eq(main.control_panel.view.frame_color, &"purple")
+	assert_eq(main.view.ant_color, &"gold")
 	assert_eq(main.panel.asked_speed, 5)
 	assert_true(main.panel.auto_care_box.button_pressed)
 	assert_false(main.control_panel.visible)
@@ -144,6 +147,7 @@ func test_starting_and_quitting_saves_nothing() -> void:
 
 func test_new_farm_keeps_the_settings() -> void:
 	main.actions.set_frame_color(&"red")
+	main.actions.set_ant_color(&"black")
 	main.actions.set_px(3)
 	main._save_on_quit()
 	var before := _saved()
@@ -152,6 +156,7 @@ func test_new_farm_keeps_the_settings() -> void:
 	assert_eq(_saved(), before)
 	assert_eq([main.actions.frame_color, main.actions.px], [&"red", 3])
 	assert_eq(main.view.frame_color, &"red")
+	assert_eq([main.actions.ant_color, main.view.ant_color], [&"black", &"black"])
 
 
 func test_the_debug_panel_starts_clear_of_the_control_panel() -> void:

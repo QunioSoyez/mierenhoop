@@ -8,6 +8,7 @@ extends RefCounted
 enum Id { STATUS, FEED, CLEAN, SPEED_1, SPEED_2, SPEED_5, SPEED_10,
 	SIZE_SMALL, SIZE_MEDIUM, SIZE_LARGE,
 	COLOR_GREEN, COLOR_RED, COLOR_BLUE, COLOR_YELLOW, COLOR_PURPLE, COLOR_BLACK, COLOR_WHITE,
+	ANT_REDDISH_BROWN, ANT_BLACK, ANT_RED, ANT_GOLD, ANT_BLUE, ANT_PURPLE,
 	ON_TOP, NEW_FARM, AUTOSTART, SHOW_HIDE, QUIT }
 
 const SPEED_IDS := {1: Id.SPEED_1, 2: Id.SPEED_2, 5: Id.SPEED_5, 10: Id.SPEED_10}
@@ -17,6 +18,9 @@ const COLOR_IDS := {
 	&"green": Id.COLOR_GREEN, &"red": Id.COLOR_RED, &"blue": Id.COLOR_BLUE,
 	&"yellow": Id.COLOR_YELLOW, &"purple": Id.COLOR_PURPLE, &"black": Id.COLOR_BLACK,
 	&"white": Id.COLOR_WHITE}
+const ANT_COLOR_IDS := {
+	&"reddish_brown": Id.ANT_REDDISH_BROWN, &"black": Id.ANT_BLACK, &"red": Id.ANT_RED,
+	&"gold": Id.ANT_GOLD, &"blue": Id.ANT_BLUE, &"purple": Id.ANT_PURPLE}
 const ASKS := {Id.FEED: &"feed", Id.CLEAN: &"clean", Id.NEW_FARM: &"new_farm", Id.QUIT: &"quit"}
 const GRAY := Color("a8a8a8")  # Godot's own gray is too dark to read the status line
 
@@ -32,8 +36,8 @@ static func build(actions: FarmActions) -> PopupMenu:
 	m.add_separator()
 	_add_choices(m, "Speed", SPEED_IDS, actions, func(s: int) -> String: return "%dx" % s)
 	_add_choices(m, "Size", SIZE_IDS, actions, func(p: int) -> String: return SIZE_NAMES[p])
-	_add_choices(m, "Frame color", COLOR_IDS, actions,
-			func(c: StringName) -> String: return String(c).capitalize())
+	_add_choices(m, "Frame color", COLOR_IDS, actions, _color_label)
+	_add_choices(m, "Ant color", ANT_COLOR_IDS, actions, _color_label)
 	m.add_check_item("Always on top", Id.ON_TOP)
 	m.add_separator()
 	m.add_item("New farm…", Id.NEW_FARM)
@@ -54,6 +58,12 @@ static func _add_choices(m: PopupMenu, title: String, ids: Dictionary, actions: 
 	sub.id_pressed.connect(func(id: int) -> void: pick(id, actions))
 	m.add_child(sub)  # a submenu must be a child of its menu
 	m.add_submenu_node_item(title, sub)
+
+
+## &"reddish_brown" -> "Reddish brown".
+static func _color_label(color: StringName) -> String:
+	var text := String(color).replace("_", " ")
+	return text[0].to_upper() + text.substr(1)
 
 
 ## Brings the status line, check marks, gray items and Hide/Show up to date.
@@ -78,6 +88,7 @@ static func is_checked(id: int, actions: FarmActions) -> bool:
 	return (id == SPEED_IDS.get(actions.speed, -1)
 			or id == SIZE_IDS.get(actions.px, -1)
 			or id == COLOR_IDS.get(actions.frame_color, -1)
+			or id == ANT_COLOR_IDS.get(actions.ant_color, -1)
 			or (id == Id.ON_TOP and actions.on_top)
 			or (id == Id.AUTOSTART and actions.autostart))
 
@@ -101,6 +112,8 @@ static func pick(id: int, actions: FarmActions) -> void:
 		actions.set_px(SIZE_IDS.find_key(id))
 	elif id in COLOR_IDS.values():
 		actions.set_frame_color(COLOR_IDS.find_key(id))
+	elif id in ANT_COLOR_IDS.values():
+		actions.set_ant_color(ANT_COLOR_IDS.find_key(id))
 	elif id == Id.ON_TOP:
 		actions.set_on_top(not actions.on_top)
 	elif id == Id.AUTOSTART:

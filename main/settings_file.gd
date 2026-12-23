@@ -11,7 +11,8 @@ const WAIT := 0.5  # seconds without another change before writing
 ## always starts visible.
 const KEYS := {
 	&"px": "size", &"speed": "speed", &"frame_color": "frame_color",
-	&"on_top": "on_top", &"auto_care": "auto_care", &"panel_open": "panel_open"}
+	&"ant_color": "ant_color", &"on_top": "on_top", &"auto_care": "auto_care",
+	&"panel_open": "panel_open"}
 
 ## The farm window's top-left corner in screen pixels, if has_position.
 var position := Vector2i.ZERO
@@ -107,6 +108,8 @@ static func _is_good(what: StringName, value: Variant) -> bool:
 			return value is int and value in FarmActions.SPEEDS
 		&"frame_color":
 			return value is String and StringName(value) in FarmActions.FRAME_COLORS
+		&"ant_color":
+			return value is String and StringName(value) in FarmActions.ANT_COLORS
 		&"on_top", &"auto_care", &"panel_open":
 			return value is bool
 	return false

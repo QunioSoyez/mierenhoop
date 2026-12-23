@@ -50,6 +50,23 @@ func test_every_frame_color_is_in_ramps_json() -> void:
 		assert_true(ramps.has(c), c)
 
 
+func test_ant_color_has_one_check() -> void:
+	assert_eq(_checked(FarmMenu.ANT_COLOR_IDS.values()), [FarmMenu.Id.ANT_REDDISH_BROWN], "at the start")
+	for c: StringName in FarmMenu.ANT_COLOR_IDS:
+		actions.set_ant_color(c)
+		assert_eq(_checked(FarmMenu.ANT_COLOR_IDS.values()), [FarmMenu.ANT_COLOR_IDS[c]], str(c))
+	assert_eq(_checked(FarmMenu.COLOR_IDS.values()), [FarmMenu.Id.COLOR_GREEN], "not the frame color")
+
+
+func test_every_ant_color_is_in_ramps_json() -> void:
+	var ramps: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Shades.RAMPS_PATH))["ants"]
+	var names := FarmActions.ANT_COLORS.map(func(c: StringName) -> String: return String(c))
+	assert_eq(names, ["reddish_brown", "black", "red", "gold", "blue", "purple"], "design order")
+	assert_eq(FarmMenu.ANT_COLOR_IDS.keys(), FarmActions.ANT_COLORS, "each has a menu item")
+	for c: String in names:
+		assert_true(ramps.has(c), c)
+
+
 func test_on_top_check_follows() -> void:
 	assert_true(FarmMenu.is_checked(FarmMenu.Id.ON_TOP, actions), "on at the start")
 	actions.set_on_top(false)
@@ -87,18 +104,25 @@ func test_a_change_is_announced_once() -> void:
 	actions.set_shown(false)
 	assert_signal_emit_count(actions, "changed", 5)
 	assert_signal_emitted_with_parameters(actions, "changed", [&"shown"])
+	actions.set_ant_color(&"gold")
+	actions.set_ant_color(&"gold")
+	assert_signal_emit_count(actions, "changed", 6)
+	assert_signal_emitted_with_parameters(actions, "changed", [&"ant_color"])
 
 
 func test_bad_choices_are_refused() -> void:
 	actions.set_speed(0)
 	actions.set_px(5)
 	actions.set_frame_color(&"plaid")
-	assert_eq([actions.speed, actions.px, actions.frame_color], [1, 4, &"green"])
+	actions.set_ant_color(&"green")  # a frame color, but not an ant color
+	assert_eq([actions.speed, actions.px, actions.frame_color, actions.ant_color],
+			[1, 4, &"green", &"reddish_brown"])
 	assert_signal_not_emitted(actions, "changed")
 
 
 func test_picking_a_choice_checks_it() -> void:
-	for ids: Dictionary in [FarmMenu.SPEED_IDS, FarmMenu.SIZE_IDS, FarmMenu.COLOR_IDS]:
+	for ids: Dictionary in [FarmMenu.SPEED_IDS, FarmMenu.SIZE_IDS, FarmMenu.COLOR_IDS,
+			FarmMenu.ANT_COLOR_IDS]:
 		for id: int in ids.values():
 			FarmMenu.pick(id, actions)
 			assert_eq(_checked(ids.values()), [id])

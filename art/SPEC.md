@@ -57,7 +57,7 @@ Each preset is one base color (shade 2). The other four shades are worked out fr
 | Black | `#3a3a3e` | | Purple | `#5e2e8a` |
 | White | `#d8d8d4` | | | |
 
-Phase 3 only uses green and reddish brown. The rest are wired up in Phase 5.
+All of them are in the menu; a name here must match `FRAME_COLORS` / `ANT_COLORS` in `main\farm_actions.gd`.
 
 ### 3.3 Fixed colors (never tinted)
 | Group | Colors |

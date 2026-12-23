@@ -109,7 +109,7 @@ var _soil_dirty := false
 var _mound_img: Image
 var _mound_tex: ImageTexture
 var _heights := PackedInt32Array()
-## Colony color: a ramp name in art/ramps.json (Phase 5 menu).
+## Colony color: a ramp name in art/ramps.json (the Ant color menu).
 var ant_color: StringName = &"reddish_brown"
 var _ant_mat: ShaderMaterial
 var _ant_layer: Node2D
