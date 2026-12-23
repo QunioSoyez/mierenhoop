@@ -64,6 +64,24 @@ func test_choices_come_back() -> void:
 	assert_false(main.control_panel.visible)
 
 
+func test_a_custom_frame_color() -> void:
+	main.actions.ask(&"custom_color")
+	assert_true(main.hex_box.visible)
+	main.hex_box.field.text = "FF69B4"
+	main.hex_box.ok_button.pressed.emit()
+	assert_eq(main.actions.frame_color, &"#ff69b4")
+	_restart()
+	assert_eq([main.actions.frame_color, main.view.frame_color, main.control_panel.view.frame_color],
+			[&"#ff69b4", &"#ff69b4", &"#ff69b4"])
+
+
+func test_hiding_the_farm_closes_the_hex_box() -> void:
+	main.actions.ask(&"custom_color")
+	main.actions.shown = false
+	main._show_or_hide()
+	assert_false(main.hex_box.visible)
+
+
 func test_the_place_comes_back() -> void:
 	main.win.position = AT
 	_restart()

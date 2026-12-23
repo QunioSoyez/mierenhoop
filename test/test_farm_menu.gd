@@ -41,7 +41,8 @@ func test_items_in_design_order() -> void:
 	assert_eq(_texts(_submenu("Speed")), ["1x", "2x", "5x", "10x"])
 	assert_eq(_texts(_submenu("Size")), ["Small", "Medium", "Large"])
 	assert_eq(_texts(_submenu("Frame color")),
-			["Green", "Red", "Blue", "Yellow", "Purple", "Black", "White"])
+			["Green", "Red", "Blue", "Yellow", "Purple", "Black", "White",
+			"Custom hex…"])
 	assert_eq(_texts(_submenu("Ant color")),
 			["Reddish brown", "Black", "Red", "Gold", "Blue", "Purple"])
 
@@ -91,6 +92,9 @@ func test_checks_follow_the_choices() -> void:
 	assert_eq(_checked(_submenu("Size")), ["Small"])
 	assert_eq(_checked(_submenu("Frame color")), ["Purple"])
 	assert_eq(_checked(_submenu("Ant color")), ["Red"])
+	actions.set_frame_color(&"#ff69b4")
+	FarmMenu.refresh(menu, actions, farm)
+	assert_eq(_checked(_submenu("Frame color")), ["Custom hex…"])
 
 
 func test_on_top_and_hide_follow() -> void:

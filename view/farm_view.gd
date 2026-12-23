@@ -92,7 +92,7 @@ var show_plan := false
 var show_jobs := false
 
 var farm: Farm
-## Frame and scenery color: a ramp name in art/ramps.json (Phase 4 menu).
+## Frame and scenery color: a ramp name in art/ramps.json, or &"#rrggbb".
 var frame_color: StringName = &"green"
 ## Which button is held down, for the pressed look (set by the farm window).
 var buttons: BaseButtons

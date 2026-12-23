@@ -107,7 +107,7 @@ static func _is_good(what: StringName, value: Variant) -> bool:
 		&"speed":
 			return value is int and value in FarmActions.SPEEDS
 		&"frame_color":
-			return value is String and StringName(value) in FarmActions.FRAME_COLORS
+			return value is String and FarmActions.is_frame_color(value)
 		&"ant_color":
 			return value is String and StringName(value) in FarmActions.ANT_COLORS
 		&"on_top", &"auto_care", &"panel_open":

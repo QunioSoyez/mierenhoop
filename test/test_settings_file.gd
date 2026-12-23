@@ -78,6 +78,14 @@ func test_what_was_loaded_is_kept_when_something_else_changes() -> void:
 	assert_eq([actions.px, actions.speed, s.position], [3, 10, Vector2i(10, 20)])
 
 
+func test_a_custom_frame_color_comes_back() -> void:
+	var s := SettingsFile.new(PATH)
+	s.note(&"frame_color", &"#ff69b4")
+	s.save_now()
+	_load()
+	assert_eq(actions.frame_color, &"#ff69b4")
+
+
 func test_no_file_gives_the_defaults_and_writes_nothing() -> void:
 	var s := _load()
 	assert_eq(_choices(), DEFAULTS)
@@ -105,7 +113,7 @@ func test_a_bad_value_gets_its_default_and_the_rest_is_kept() -> void:
 	var bad := {
 		"size": ["5", "0", "2.0", "\"2\"", "[2]"],
 		"speed": ["0", "-1", "50", "3", "5.0", "\"fast\""],
-		"frame_color": ["\"plaid\"", "7", "\"\""],
+		"frame_color": ["\"plaid\"", "7", "\"\"", "\"#fff\"", "\"#ff69bz\""],
 		"on_top": ["0", "\"no\""],
 		"auto_care": ["1", "\"yes\""],
 		"panel_open": ["1", "\"yes\""],

@@ -43,6 +43,7 @@ var menu: PopupMenu
 var tray: StatusIndicator
 var tray_menu: PopupMenu
 var new_farm_box: NewFarmBox
+var hex_box: HexBox
 var notice: NoticeBox
 var windows: RefCounted  # MierWin, or null without the extension
 var on_top_switch: OnTopSwitch
@@ -284,6 +285,9 @@ func _make_window() -> void:
 	new_farm_box = NewFarmBox.new()
 	new_farm_box.confirmed.connect(func() -> void: new_farm(randi()))
 	add_child(new_farm_box)
+	hex_box = HexBox.new()
+	hex_box.picked.connect(actions.set_frame_color)
+	add_child(hex_box)
 	notice = NoticeBox.new()
 	add_child(notice)
 	_apply_size()
@@ -416,6 +420,7 @@ func _show_or_hide() -> void:
 		buttons.cancel()
 		menu.hide()
 		new_farm_box.hide()
+		hex_box.hide()
 		control_panel.farm_hiding()
 		win.hide()
 
@@ -509,6 +514,8 @@ func _on_asked(what: StringName) -> void:
 			farm.feed()  # does nothing with max_piles already out
 		&"clean":
 			farm.clean()
+		&"custom_color":
+			hex_box.ask(actions.frame_color, Rect2i(win.position, win.size))
 		&"new_farm":
 			new_farm_box.open(Rect2i(win.position, win.size))
 		&"quit":

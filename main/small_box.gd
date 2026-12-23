@@ -1,13 +1,15 @@
 class_name SmallBox
 extends Window
 ## A small on-top message window over the farm, made like Duizendpoot's rename
-## box: a line or more of text and a row of buttons. Esc closes it, and so does
-## Enter, because the button that changes nothing is chosen at first.
+## box: a line or more of text and a row of buttons. Esc closes it. Enter does too
+## when the button that changes nothing is chosen at first; HexBox starts in its
+## text field instead.
 
 var text_label: Label
 var _panel: PanelContainer
 var _row: HBoxContainer
-var _first: Button  # chosen when it opens
+var _box: VBoxContainer
+var _first: Control  # chosen when it opens
 
 
 func _init() -> void:
@@ -29,15 +31,15 @@ func _ready() -> void:
 	sb.set_content_margin_all(16)
 	_panel.add_theme_stylebox_override("panel", sb)
 	add_child(_panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
-	_panel.add_child(box)
+	_box = VBoxContainer.new()
+	_box.add_theme_constant_override("separation", 14)
+	_panel.add_child(_box)
 	text_label = Label.new()
-	box.add_child(text_label)
+	_box.add_child(text_label)
 	_row = HBoxContainer.new()
 	_row.alignment = BoxContainer.ALIGNMENT_END
 	_row.add_theme_constant_override("separation", 8)
-	box.add_child(_row)
+	_box.add_child(_row)
 	close_requested.connect(hide)
 	window_input.connect(_on_window_input)
 
@@ -50,6 +52,11 @@ func open(farm_rect: Rect2i) -> void:
 	show()
 	grab_focus()
 	_first.grab_focus()
+
+
+func add_above_buttons(c: Control) -> void:
+	_box.add_child(c)
+	_box.move_child(_row, -1)
 
 
 func _button(text: String, on_press: Callable) -> Button:

@@ -45,7 +45,7 @@
 The shader reads a pixel's gray level (0-4) and swaps in shade 0-4 of the **ramp** it's given. One ramp colors the frame and scenery; another colors the whole colony (queen and drones too). Pure white and black are not in the ramp, so they never tint.
 
 ### 3.2 Ramps (5 shades each)
-Each preset is one base color (shade 2). The other four shades are worked out from it by one formula: darker shades shift a little toward cool/purple, lighter shades a little toward warm/yellow, the way pixel artists usually shade. The same formula will turn a custom hex into a ramp in Phase 5. The script writes all preset ramps to `art\ramps.json` so they can be fixed by hand if one looks off. **(Claude's call)**
+Each preset is one base color (shade 2). The other four shades are worked out from it by one formula: darker shades shift a little toward cool/purple, lighter shades a little toward warm/yellow, the way pixel artists usually shade. The app uses the same formula for a custom hex frame color (`from_base()` in `view\shades.gd`), so change both together. The script writes all preset ramps to `art\ramps.json` so they can be fixed by hand if one looks off. **(Claude's call)**
 
 | Frame colors (design §6) | Base | | Ant colors (design §4) | Base |
 | --- | --- | --- | --- | --- |
@@ -191,7 +191,7 @@ Molded in the frame's plastic, like a real ant farm, so it takes the frame color
 Kept clearly different from the photo, which has a house on the left, a windmill and a silo built into the barn. Tallest point about 30 rows, so drones (which loop 20-45 rows up) fly over the top. Mounds pile in front of the scenery and can hide its lower part.
 
 ### 5.4 Base lettering
-"MIERENHOOP" in raised capitals (5×7 font, 1 px gaps, about 59 px wide), centered, shade 4 face with a shade 1 shadow under it, like molded letters. Feed on the left and Clean on the right, 32×9 each (rows 156-164, so the plate's highlight row 155 shows above them), with 3×5 lettering (N is 4 wide; a 3-wide N reads as H) and a round 4×4 lamp at the outer end: (o) FEED, CLEAN (o). Lamp steady when lit, no blink. Made by `tools\art\make_buttons.py`; mockups by `build_buttons_preview.py`. Known weak spot: the lit lamp is hard to see on the yellow frame (Phase 5 may give that preset another lamp color).
+"MIERENHOOP" in raised capitals (5×7 font, 1 px gaps, about 59 px wide), centered, shade 4 face with a shade 1 shadow under it, like molded letters. Feed on the left and Clean on the right, 32×9 each (rows 156-164, so the plate's highlight row 155 shows above them), with 3×5 lettering (N is 4 wide; a 3-wide N reads as H) and a round 4×4 lamp at the outer end: (o) FEED, CLEAN (o). Lamp steady when lit, no blink. Made by `tools\art\make_buttons.py`; mockups by `build_buttons_preview.py`. Known weak spot: the lit lamp is hard to see on the yellow frame (left as it is; judged in the play-test).
 
 ---
 

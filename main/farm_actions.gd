@@ -9,7 +9,8 @@ extends RefCounted
 ## A choice changed: &"speed", &"px", &"frame_color", &"ant_color", &"on_top",
 ## &"shown", &"auto_care", &"panel_open" or &"autostart".
 signal changed(what: StringName)
-## Do something once: &"feed", &"clean", &"new_farm" (asks first) or &"quit".
+## Do something once: &"feed", &"clean", &"custom_color" (opens HexBox),
+## &"new_farm" (asks first) or &"quit".
 signal asked(what: StringName)
 
 const SPEEDS: Array[int] = [1, 2, 5, 10]
@@ -21,7 +22,7 @@ const ANT_COLORS: Array[StringName] = [
 
 var speed := 1
 var px := 4
-var frame_color: StringName = &"green"
+var frame_color: StringName = &"green"  # one of FRAME_COLORS, or &"#rrggbb"
 var ant_color: StringName = &"reddish_brown"  # the whole colony
 var on_top := true
 var shown := true
@@ -47,8 +48,28 @@ func set_px(p: int) -> void:
 
 
 func set_frame_color(color: StringName) -> void:
-	if color in FRAME_COLORS:
+	if is_frame_color(color):
 		_choose(&"frame_color", color)
+
+
+static func is_frame_color(color: StringName) -> bool:
+	return color in FRAME_COLORS or (is_custom(color) and hex_color(color) == color)
+
+
+static func is_custom(color: StringName) -> bool:
+	return String(color).begins_with("#")
+
+
+## What the user typed as &"#rrggbb" in small letters, or &"" if it isn't six
+## hex digits, with or without a #.
+static func hex_color(text: String) -> StringName:
+	var digits := text.strip_edges().trim_prefix("#").to_lower()
+	if digits.length() != 6:
+		return &""
+	for c in digits:
+		if not c in "0123456789abcdef":
+			return &""
+	return StringName("#" + digits)
 
 
 func set_ant_color(color: StringName) -> void:

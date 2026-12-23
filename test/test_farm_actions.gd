@@ -50,6 +50,32 @@ func test_every_frame_color_is_in_ramps_json() -> void:
 		assert_true(ramps.has(c), c)
 
 
+func test_hex_codes() -> void:
+	for text in ["#2F9a4E", "2f9a4e", "  #2f9a4e ", "2F9A4E"]:
+		assert_eq(FarmActions.hex_color(text), &"#2f9a4e", text)
+	for text in ["", "#", "#fff", "2f9a4", "#2f9a4e0", "##2f9a4e", "#2f9a4g", "# 2f9a4e", "+f9a4e",
+			"0x2f9a", "green", "2f9 4e"]:
+		assert_eq(FarmActions.hex_color(text), &"", text)
+
+
+func test_a_custom_frame_color() -> void:
+	assert_false(FarmMenu.is_checked(FarmMenu.Id.COLOR_CUSTOM, actions))
+	FarmMenu.pick(FarmMenu.Id.COLOR_CUSTOM, actions)
+	assert_signal_emitted_with_parameters(actions, "asked", [&"custom_color"])
+	assert_signal_not_emitted(actions, "changed", "the box asks first")
+	actions.set_frame_color(&"#ff69b4")
+	assert_eq(actions.frame_color, &"#ff69b4")
+	assert_true(FarmMenu.is_checked(FarmMenu.Id.COLOR_CUSTOM, actions))
+	assert_eq(_checked(FarmMenu.COLOR_IDS.values()), [], "no preset")
+	for bad: StringName in [&"#ff69b", &"ff69b4", &"#FF69B4", &""]:
+		actions.set_frame_color(bad)
+		assert_eq(actions.frame_color, &"#ff69b4", bad)
+	actions.set_ant_color(&"#ff69b4")
+	assert_eq(actions.ant_color, &"reddish_brown", "presets only")
+	actions.set_frame_color(&"red")
+	assert_false(FarmMenu.is_checked(FarmMenu.Id.COLOR_CUSTOM, actions))
+
+
 func test_ant_color_has_one_check() -> void:
 	assert_eq(_checked(FarmMenu.ANT_COLOR_IDS.values()), [FarmMenu.Id.ANT_REDDISH_BROWN], "at the start")
 	for c: StringName in FarmMenu.ANT_COLOR_IDS:
@@ -140,7 +166,7 @@ func test_picking_a_one_time_item_asks_for_it() -> void:
 	for id: int in FarmMenu.ASKS:
 		FarmMenu.pick(id, actions)
 		assert_signal_emitted_with_parameters(actions, "asked", [FarmMenu.ASKS[id]])
-	assert_signal_emit_count(actions, "asked", 4)
+	assert_signal_emit_count(actions, "asked", 5)
 	assert_signal_not_emitted(actions, "changed")
 
 

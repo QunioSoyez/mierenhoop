@@ -8,7 +8,7 @@ extends RefCounted
 enum Id { STATUS, FEED, CLEAN, SPEED_1, SPEED_2, SPEED_5, SPEED_10,
 	SIZE_SMALL, SIZE_MEDIUM, SIZE_LARGE,
 	COLOR_GREEN, COLOR_RED, COLOR_BLUE, COLOR_YELLOW, COLOR_PURPLE, COLOR_BLACK, COLOR_WHITE,
-	ANT_REDDISH_BROWN, ANT_BLACK, ANT_RED, ANT_GOLD, ANT_BLUE, ANT_PURPLE,
+	COLOR_CUSTOM, ANT_REDDISH_BROWN, ANT_BLACK, ANT_RED, ANT_GOLD, ANT_BLUE, ANT_PURPLE,
 	ON_TOP, NEW_FARM, AUTOSTART, SHOW_HIDE, QUIT }
 
 const SPEED_IDS := {1: Id.SPEED_1, 2: Id.SPEED_2, 5: Id.SPEED_5, 10: Id.SPEED_10}
@@ -21,7 +21,8 @@ const COLOR_IDS := {
 const ANT_COLOR_IDS := {
 	&"reddish_brown": Id.ANT_REDDISH_BROWN, &"black": Id.ANT_BLACK, &"red": Id.ANT_RED,
 	&"gold": Id.ANT_GOLD, &"blue": Id.ANT_BLUE, &"purple": Id.ANT_PURPLE}
-const ASKS := {Id.FEED: &"feed", Id.CLEAN: &"clean", Id.NEW_FARM: &"new_farm", Id.QUIT: &"quit"}
+const ASKS := {Id.FEED: &"feed", Id.CLEAN: &"clean", Id.COLOR_CUSTOM: &"custom_color",
+	Id.NEW_FARM: &"new_farm", Id.QUIT: &"quit"}
 const GRAY := Color("a8a8a8")  # Godot's own gray is too dark to read the status line
 
 
@@ -36,7 +37,8 @@ static func build(actions: FarmActions) -> PopupMenu:
 	m.add_separator()
 	_add_choices(m, "Speed", SPEED_IDS, actions, func(s: int) -> String: return "%dx" % s)
 	_add_choices(m, "Size", SIZE_IDS, actions, func(p: int) -> String: return SIZE_NAMES[p])
-	_add_choices(m, "Frame color", COLOR_IDS, actions, _color_label)
+	_add_choices(m, "Frame color", COLOR_IDS, actions, _color_label).add_radio_check_item(
+			"Custom hex…", Id.COLOR_CUSTOM)
 	_add_choices(m, "Ant color", ANT_COLOR_IDS, actions, _color_label)
 	m.add_check_item("Always on top", Id.ON_TOP)
 	m.add_separator()
@@ -51,13 +53,14 @@ static func build(actions: FarmActions) -> PopupMenu:
 
 ## A submenu where one choice is checked. `ids`: choice -> Id.
 static func _add_choices(m: PopupMenu, title: String, ids: Dictionary, actions: FarmActions,
-		label: Callable) -> void:
+		label: Callable) -> PopupMenu:
 	var sub := PopupMenu.new()
 	for choice: Variant in ids:
 		sub.add_radio_check_item(label.call(choice), ids[choice])
 	sub.id_pressed.connect(func(id: int) -> void: pick(id, actions))
 	m.add_child(sub)  # a submenu must be a child of its menu
 	m.add_submenu_node_item(title, sub)
+	return sub
 
 
 ## &"reddish_brown" -> "Reddish brown".
@@ -88,6 +91,7 @@ static func is_checked(id: int, actions: FarmActions) -> bool:
 	return (id == SPEED_IDS.get(actions.speed, -1)
 			or id == SIZE_IDS.get(actions.px, -1)
 			or id == COLOR_IDS.get(actions.frame_color, -1)
+			or (id == Id.COLOR_CUSTOM and FarmActions.is_custom(actions.frame_color))
 			or id == ANT_COLOR_IDS.get(actions.ant_color, -1)
 			or (id == Id.ON_TOP and actions.on_top)
 			or (id == Id.AUTOSTART and actions.autostart))
